@@ -2,13 +2,11 @@
 
 Use [the tracker](docs/TRACKER.md) for proposals and ongoing tasks. Record changes here when implemented. Date a release after verifying its deployment.
 
-## Unreleased · 2.0 Đêm Nay Ai Bao?
+## 2026-12-12 · 2.0 Đêm Nay Ai Bao?
 
 - Added the one-slipper rescue, route guidance, combo detours, six additional events and five receipt endings.
 - Added original music, two-channel mixing, a printing bill, 148 shuffled dialogue lines and three illustrated venue themes.
 - Kept legacy scores separate and preserved achievements. Added seeded active-pursuit and browser coverage.
-
-
 - Added agent instructions, game rules, development and QA guides, and a work tracker.
 - Extended the release audit to recognize the new documentation paths.
 

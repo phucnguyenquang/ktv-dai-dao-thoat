@@ -6,7 +6,7 @@ The public cartoon edition is [live](https://phucnguyenquang.github.io/ktv-dai-d
 
 ## Work queue
 
-Version 2.0 targets [GitHub Pages](https://github.com/phucnguyenquang/ktv-dai-dao-thoat/actions/workflows/pages.yml). Physical device and first-time player reviews remain open.
+Version 2.0 is live on GitHub Pages. Physical device and first-time player reviews remain open.
 
 | ID | Status | Work | Acceptance evidence |
 | --- | --- | --- | --- |
@@ -18,6 +18,7 @@ Version 2.0 targets [GitHub Pages](https://github.com/phucnguyenquang/ktv-dai-da
 
 | ID | Completed | Evidence |
 | --- | --- | --- |
+| KTV-007 | 2026-12-12 · Public 2.0 | [Deployment 11a2158](https://github.com/phucnguyenquang/ktv-dai-dao-thoat/actions/runs/48976205056) passed. Live JS and CSS matched the audited build byte for byte. Chrome verified touch controls, pause, capture and replay. |
 | KTV-006 | 2026-12-12 · Local 2.0 integration | 48 tests including nine active-pursuit escapes. A 20-seed scripted sample per hero and map produced 77 wins in 180 runs, mean winning time 64.1 s. Three Chrome tests and the built Pages-path smoke test passed. This does not measure first-time players. |
 | KTV-004 | 2026-12-12 · Character reactions | Reviewed five outcomes in Chrome, including small phone layouts and a reduced-motion timeout. |
 | KTV-003 | 2026-12-12 · Escape regression | Chrome keyboard driver reaches EXIT with active pursuers and verifies current and legacy scores after reload. |
