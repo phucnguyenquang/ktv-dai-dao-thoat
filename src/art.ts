@@ -496,6 +496,40 @@ export function drawClubTile(
   g.scale(size / 56, size / 56);
   g.fillStyle = m.floor;
   g.fillRect(0, 0, 56, 56);
+  // Zone-specific architectural storytelling: marble lobby, neon karaoke, plush VIP.
+  if (!blocked) {
+    if (zone === 0) {
+      if ((x + row) % 2 === 0) {
+        g.fillStyle = "#ffffff0d";
+        g.fillRect(0, 0, 56, 56);
+      }
+      if (x >= 11 && x <= 13) {
+        g.fillStyle = "#8a1c4288";
+        g.fillRect(0, 0, 56, 56);
+        if (x === 11 || x === 13) {
+          g.fillStyle = "#f2c96b99";
+          g.fillRect(x === 11 ? 2 : 51, 0, 3, 56);
+        }
+      }
+    } else if (zone === 1) {
+      if (row % 6 === 3) {
+        g.fillStyle = m.light + "1a";
+        g.fillRect(0, 24, 56, 8);
+      }
+    } else {
+      g.fillStyle = "#2b0c2e28";
+      g.fillRect(0, 0, 56, 56);
+      g.strokeStyle = "#f2c96b1c";
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(28, 4);
+      g.lineTo(52, 28);
+      g.lineTo(28, 52);
+      g.lineTo(4, 28);
+      g.closePath();
+      g.stroke();
+    }
+  }
   g.strokeStyle = m.seam;
   g.lineWidth = 0.38;
   g.strokeRect(0.5, 0.5, 55, 55);
@@ -828,5 +862,92 @@ export function venueAccent(
       ) +
       path("M25 71L12 49M76 70L88 47", "none", 10) +
       box(80, 33, 10, 20, "#e5dbae", 3, 2),
+  );
+}
+
+/** Custom thick-ink comic vector pickups to replace inconsistent OS emoji. */
+export function pickupArt(
+  kind: "mic" | "fruit" | "energy" | "clock" | "banana" | "slipper" | "cap",
+) {
+  const halo = (c: string) =>
+    `<defs><radialGradient id="h"><stop stop-color="${c}" stop-opacity=".42"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs><circle cx="32" cy="34" r="30" fill="url(#h)"/>`;
+  if (kind === "mic")
+    return svg(
+      64,
+      64,
+      halo("#ffdf45") +
+        `<g transform="rotate(-28 32 34)">` +
+        box(27, 29, 10, 28, "#312346", 4, 3) +
+        box(28, 35, 8, 5, gold, 2) +
+        oval(32, 21, 12, 13, "#ffdf45", 3) +
+        path("M22 18H42M21 24H43", "none", 2) +
+        oval(27, 15, 3, 3, "#fff9dc") +
+        `</g>` +
+        path("M50 10L52 16L58 18L52 20L50 26L48 20L42 18L48 16Z", "#fff5b8", 1),
+    );
+  if (kind === "fruit")
+    return svg(
+      64,
+      64,
+      halo("#ff6c8e") +
+        oval(32, 46, 24, 10, "#d7e3ee", 3) +
+        oval(32, 45, 19, 6, "#f7fbff") +
+        path("M14 42Q32 10 50 42Z", "#38c46b", 3) +
+        path("M18 40Q32 16 46 40Z", "#ff4f73", 2) +
+        oval(28, 32, 2, 2, ink) +
+        oval(36, 31, 2, 2, ink) +
+        oval(32, 25, 2, 2, ink) +
+        oval(44, 38, 7, 7, "#ffdf45", 2) +
+        oval(20, 38, 6, 6, "#a463ff", 2),
+    );
+  if (kind === "energy")
+    return svg(
+      64,
+      64,
+      halo("#5ff6ff") +
+        box(19, 12, 26, 42, "#243b6b", 6, 3) +
+        box(21, 10, 22, 6, "#d5e4f0", 3, 2) +
+        box(21, 22, 22, 22, "#39e8ef", 3) +
+        path("M35 19L25 34H32L29 47L41 31H34Z", "#ffdf45", 2.5),
+    );
+  if (kind === "clock")
+    return svg(
+      64,
+      64,
+      halo("#ffe578") +
+        oval(17, 15, 7, 7, "#ff587a", 3) +
+        oval(47, 15, 7, 7, "#ff587a", 3) +
+        oval(32, 35, 21, 21, gold, 3.5) +
+        oval(32, 35, 16, 16, "#fff7df", 2) +
+        path("M32 35V24M32 35L41 39", "none", 3.5) +
+        oval(32, 35, 2.5, 2.5, "#ff3c66"),
+    );
+  if (kind === "banana")
+    return svg(
+      64,
+      64,
+      halo("#ffe74c") +
+        path("M12 46Q22 22 33 18Q44 22 52 46Q39 40 33 32Q25 40 12 46Z", "#ffdf38", 3) +
+        path("M20 48Q32 34 45 48Q32 42 20 48Z", "#ffe97a", 2.5) +
+        box(29, 12, 7, 9, "#7a4a2a", 2, 2),
+    );
+  if (kind === "slipper")
+    return svg(
+      64,
+      64,
+      halo("#ffe97a") +
+        `<g transform="rotate(-18 32 32)">` +
+        box(19, 8, 26, 48, "#fff2c2", 12, 3.5) +
+        path("M21 26Q32 16 43 26V36Q32 28 21 36Z", "#ffcf40", 3) +
+        [25, 32, 39].map((x) => oval(x, 26, 2, 2, "#b37422")).join("") +
+        `</g>`,
+    );
+  return svg(
+    64,
+    64,
+    halo("#ffdf45") +
+      oval(32, 32, 20, 20, "#ffae19", 3) +
+      oval(32, 32, 15, 15, "#ffe464", 2) +
+      path("M32 20L35 28L44 28L37 34L39 43L32 37L25 43L27 34L20 28L29 28Z", "#fff8dc", 1.5),
   );
 }

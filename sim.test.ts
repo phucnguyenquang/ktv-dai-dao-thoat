@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { Round, path, dist, cell, xy, start, exit, W, make } from "./src/sim";
+import {
+  Round,
+  path,
+  dist,
+  cell,
+  xy,
+  start,
+  exit,
+  W,
+  make,
+  dailyChallenge,
+  clubBills,
+} from "./src/sim";
 const tick = (r: Round, n: number, x = 0, y = 0) => {
   for (let i = 0; i < n; i++) r.step(1 / 60, x, y);
 };
@@ -338,4 +350,59 @@ it("duet separates singers, trolley rides horizontally and receipt stalls a purs
   tick(paper, 60);
   expect(paper.paper).toBe(3);
   expect(cell(paper.enemies[0])).toBe(start + 1);
+});
+
+it("x2 combo recharges a spent skill once and emits FX events", () => {
+  const r = new Round(0, 0, 7);
+  r.enemies = [];
+  r.skill();
+  expect(r.used).toBe(true);
+  expect(r.skillReady).toBe(false);
+  const fx1 = r.drainFX();
+  expect(fx1.some((e) => e.kind === "hitstop")).toBe(true);
+  expect(fx1.some((e) => e.kind === "bubble")).toBe(true);
+  for (const id of [12, 13, 12]) {
+    r.items = [make(id, cell(r.p))];
+    tick(r, 1);
+  }
+  expect(r.combo).toBe(3);
+  expect(r.skillReady).toBe(true);
+  expect(r.skillRecharged).toBe(true);
+  r.skill();
+  expect(r.skillReady).toBe(false);
+  // A second x2 pickup does not recharge again.
+  r.items = [make(12, cell(r.p))];
+  tick(r, 1);
+  expect(r.skillReady).toBe(false);
+});
+
+it("guard flashlight cone triggers whistle alert and accountant receipt trap slows player", () => {
+  const r = new Round(0, 0, 5);
+  r.cast = [];
+  r.items = [];
+  r.enemies[0] = make(9, 1 * W + 1);
+  r.enemies[1] = make(10, start - 3);
+  r.enemies[1].active = true;
+  r.enemies[1].dir = 1;
+  r.enemies[2] = make(11, start + 2);
+  r.enemies[2].active = true;
+  expect(r.guardSees(r.enemies[1], r.p)).toBe(true);
+  tick(r, 2);
+  expect(r.guardAlertUntil).toBeGreaterThan(r.t);
+  expect(r.spot).toBeGreaterThan(r.t);
+  // Accountant receipt tripwire slows movement when standing on it.
+  r.billTrap = { x: r.p.x, y: r.p.y };
+  r.billTrapUntil = r.t + 3;
+  const x0 = r.p.x;
+  tick(r, 12, 1, 0);
+  expect(r.p.x - x0).toBeCloseTo(0.2 * 3.35 * 0.65, 1);
+});
+
+it("dailyChallenge is deterministic per date and clubBills has three tiers", () => {
+  const a = dailyChallenge(new Date(2026, 11, 12, 8, 0));
+  const b = dailyChallenge(new Date(2026, 11, 12, 22, 0));
+  expect(a).toEqual(b);
+  expect(a.map).toBeGreaterThanOrEqual(0);
+  expect(a.map).toBeLessThan(3);
+  expect(clubBills).toHaveLength(3);
 });

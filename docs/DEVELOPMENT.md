@@ -17,15 +17,15 @@ On the configured personal Mac, run `npm run dev:private -- --port 5174 --strict
 
 | Change | Start here | Check alongside it |
 | --- | --- | --- |
-| Spawn, move, chase, score | [Round](../src/sim.ts) | [Simulation tests](../sim.test.ts) |
-| Doors, props and routes | `layout`, `interior`, `path` in the simulation | `Club.mount` draws floors and collision props |
-| Input, transitions, sound, HUD | [start, Club.update and finish](../src/main.ts) | [Responsive styles](../src/style.css) and [browser tests](../browser.spec.ts) |
-| Characters, lobby and furniture | [SVG and canvas art](../src/art.ts) | Texture loading, animation frames and hero selection |
+| Spawn, move, chase, score | [Round](../src/sim.ts) | [Simulation tests](../sim.test.ts) (`drainFX`, `dailyChallenge`, `clubBills`) |
+| Doors, props and routes | `layout`, `interior`, `path` in the simulation | `Club.mount` draws zone floors and collision props |
+| Input, transitions, sound, HUD | [start, Club.update and finish](../src/main.ts) | [Responsive styles](../src/style.css), receipt PNG export and [browser tests](../browser.spec.ts) |
+| Characters, pickups, lobby and furniture | [SVG and canvas art](../src/art.ts) | Texture loading, `pickupArt`, panic frames and hero selection |
 | Packaging | [Vite](../vite.config.ts) and [audit](../audit.mjs) | [Pages workflow](../.github/workflows/pages.yml) |
 
 [Web Audio](../src/audio.ts) schedules a 16-bar theme and effects after user input. [Dialogue](../src/dialogue.ts) draws from per-context shuffle bags independently of seeded movement and AI.
 
-The lobby selects a hero. The intro starts a round on a random map. Phaser passes movement and elapsed time to `Round.step` in small increments. The HUD reads that state. When a round ends, `finish` records results and shows the replay screen.
+The lobby selects a hero and optionally a club or the daily seeded challenge (**Bill Hôm Nay**). The intro starts a round on the chosen (or random) map. Phaser passes movement and elapsed time to `Round.step` in small increments and drains `Round.drainFX()` for world-space popups, speech bubbles, particles, shockwaves, camera shake and hitstop. The HUD reads that state. When a round ends, `finish` records results, offers a thermal receipt PNG export (`exportReceipt`) and shows the replay screen.
 
 ## Avoid breaking existing content
 

@@ -5,13 +5,13 @@ Phúc, Gà and Bon have 47,000đ between them and an 18,680,000đ karaoke bill. 
 ## Round timing
 
 - Start with 90 seconds. Each of two clock pickups adds five seconds.
-- The manager starts immediately. The guard activates at 60 seconds remaining and the accountant at 30. Extra time never removes an active pursuer.
+- The manager starts immediately and lunges briefly in clear straight corridors. The guard activates at 60 seconds remaining with a directional flashlight cone that alerts the manager if you step inside. The accountant activates at 30 seconds and drops a 3.2-second receipt tripwire that slows movement by 35%. Extra time never removes an active pursuer.
 - At 18 and 42 seconds **elapsed**, trigger two different events from the shuffled queue. The warning appears two seconds ahead.
-- The three maps are Kim Cương, Thiên Đường and Hoàng Gia. Look for STAFF shortcuts between the VIP area, corridors and lobby.
+- The three maps are Kim Cương (18,680,000đ), Thiên Đường (28,880,000đ) and Hoàng Gia (48,680,000đ). Players can pick a venue directly, play randomly, or enter the daily seeded **Bill Hôm Nay** run. Look for STAFF shortcuts between the VIP area, corridors and lobby.
 
 ## Controls and skills
 
-Move with WASD, arrows or the virtual stick. Press Space or the skill button once per run. Press E or the contextual button for nearby NPCs. Escape or the pause button suspends play.
+Move with WASD, arrows or the virtual stick. Press Space or the skill button to activate your signature skill; reaching a ×2 pickup chain recharges a spent skill once per run. Press E or the contextual button for nearby NPCs. Escape or the pause button suspends play.
 
 | Hero | Skill | Effect |
 | --- | --- | --- |

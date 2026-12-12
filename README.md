@@ -1,10 +1,10 @@
-# KTV Đại Đào Thoát 2.0 — Đêm Nay Ai Bao?
+# KTV Đại Đào Thoát 2.1 — Đêm Nay Ai Bao?
 
 [Chơi trên GitHub Pages](https://phucnguyenquang.github.io/ktv-dai-dao-thoat/)
 
 Chọn Phúc, Gà hoặc Bon, chạy lên cửa EXIT trong 90 giây. Dùng WASD hoặc phím mũi tên, Space để tung chiêu, E để tương tác, Esc để tạm dừng. Trên điện thoại dùng cần ảo và các nút bên phải. Các ô cửa STAFF là đường tắt. Điểm và huy hiệu chỉ lưu trên trình duyệt.
 
-Lần đầu bị bắt chỉ mất dép. Lần sau ở lại rửa ly! Theo mũi tên xanh, gom mic và trái cây cách nhau tối đa 8 giây để nhân điểm. Chỉnh nhạc và hiệu ứng trong hướng dẫn hoặc khi tạm dừng. Chọn **Chạy lại** để giữ nguyên nhân vật và bản đồ.
+Lần đầu bị bắt chỉ mất dép. Lần sau ở lại rửa ly! Theo mũi tên xanh, gom mic và trái cây cách nhau tối đa 8 giây để nhân điểm (đạt chuỗi ×2 sẽ sạc lại chiêu một lần). Cẩn thận đèn pin bảo vệ, pha tăng tốc của quản lý và dải hóa đơn của kế toán trưởng. Chọn quán trực tiếp hoặc thử sức **★ Bill Hôm Nay**, rồi bấm **Lưu hóa đơn** để xuất ảnh hóa đơn trốn thoát sau mỗi ván. Chỉnh nhạc và hiệu ứng trong hướng dẫn hoặc khi tạm dừng. Chọn **Chạy lại** để giữ nguyên nhân vật và bản đồ.
 
 ## Phát triển
 

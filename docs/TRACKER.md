@@ -18,6 +18,7 @@ Version 2.0 is live on GitHub Pages. Physical device and first-time player revie
 
 | ID | Completed | Evidence |
 | --- | --- | --- |
+| KTV-008 | 2026-12-12 · Local 2.1 juice, pursuers & receipt | 51 simulation tests passed, audited public build passed (23 tracked files, 1,438,252 bytes), and all 3 Playwright Chrome smoke tests passed (multi-touch, active-pursuit keyboard escape, audio/mixer lifecycle). Not yet deployed to GitHub Pages. |
 | KTV-007 | 2026-12-12 · Public 2.0 | [Deployment 11a2158](https://github.com/phucnguyenquang/ktv-dai-dao-thoat/actions/runs/48976205056) passed. Live JS and CSS matched the audited build byte for byte. Chrome verified touch controls, pause, capture and replay. |
 | KTV-006 | 2026-12-12 · Local 2.0 integration | 48 tests including nine active-pursuit escapes. A 20-seed scripted sample per hero and map produced 77 wins in 180 runs, mean winning time 64.1 s. Three Chrome tests and the built Pages-path smoke test passed. This does not measure first-time players. |
 | KTV-004 | 2026-12-12 · Character reactions | Reviewed five outcomes in Chrome, including small phone layouts and a reduced-motion timeout. |

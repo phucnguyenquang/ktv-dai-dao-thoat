@@ -62,6 +62,25 @@ export const rules = [
   "Bị bắt 10 lần",
   "Thắng với cả ba anh",
 ];
+export const clubBills = [18_680_000, 28_880_000, 48_680_000];
+export function dailyChallenge(date = new Date()) {
+  const y = date.getFullYear(),
+    m = date.getMonth() + 1,
+    d = date.getDate();
+  const key = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++)
+    h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+  const seed = (h >>> 0) || 1;
+  return { key, seed, map: seed % 3 };
+}
+export type SimFX =
+  | { kind: "popup"; x: number; y: number; text: string; color: string }
+  | { kind: "bubble"; actorId: number; text: string; color?: string }
+  | { kind: "burst"; x: number; y: number; color: number; count?: number }
+  | { kind: "wave"; x: number; y: number; color: number; radius: number }
+  | { kind: "shake"; power: number; ms: number }
+  | { kind: "hitstop"; ms: number };
 export const W = 25,
   H = 85,
   exit = 37,
@@ -186,6 +205,8 @@ export class Round {
   end = "";
   reason = "";
   used = false;
+  skillReady = true;
+  skillRecharged = false;
   live = false;
   fruit = 0;
   clocks = 0;
@@ -200,6 +221,14 @@ export class Round {
   paper = 0;
   money = 0;
   bar = 0;
+  bossLungeUntil = 0;
+  bossLungeCd = 5;
+  guardAlertUntil = 0;
+  guardAlertCd = 0;
+  billTrap: P | null = null;
+  billTrapUntil = 0;
+  billTrapCd = 0;
+  fxQueue: SimFX[] = [];
   lastShout = 0;
   vx = 0;
   vy = 0;
@@ -371,23 +400,55 @@ export class Round {
     if (x) a.dir = Math.sign(x);
     a.moving = !!(x || y);
   }
+  emit(e: SimFX) {
+    this.fxQueue.push(e);
+  }
+  drainFX() {
+    if (!this.fxQueue.length) return [];
+    const out = this.fxQueue;
+    this.fxQueue = [];
+    return out;
+  }
+  guardSees(e: Actor, p: P) {
+    if (!e.active || e.until > this.t) return false;
+    const dx = p.x - e.x,
+      dy = p.y - e.y;
+    const facing = e.dir || 1;
+    return (
+      dx * facing > 0.2 &&
+      dist(e, p) < 5.5 &&
+      Math.abs(dy) < Math.max(0.9, Math.abs(dx) * 0.55) &&
+      this.see(e, p)
+    );
+  }
   skill() {
-    if (this.used || this.end || this.ride > this.t || this.sing > this.t)
+    if (!this.skillReady || this.end || this.ride > this.t || this.sing > this.t)
       return;
     this.used = true;
+    this.skillReady = false;
     this.apron = 0;
     this.sound("skill");
     this.say(lines[this.hero]);
     this.cue("skill");
-    if (!this.hero) this.dash = this.t + 4;
+    this.emit({ kind: "hitstop", ms: 65 });
+    this.emit({ kind: "shake", power: 0.008, ms: 200 });
+    this.emit({ kind: "bubble", actorId: this.hero, text: lines[this.hero], color: "#ffdf45" });
+    if (!this.hero) {
+      this.dash = this.t + 4;
+      this.emit({ kind: "burst", x: this.p.x, y: this.p.y, color: 0xffdf45, count: 16 });
+    }
     if (this.hero === 1) {
       this.enemies[0].until = Math.max(this.enemies[0].until, this.t + 4);
       for (const e of this.enemies.slice(1))
         if (dist(this.p, e) < 4) e.until = Math.max(e.until, this.t + 2);
+      this.emit({ kind: "wave", x: this.p.x, y: this.p.y, color: 0x5ff6ff, radius: 4.2 });
+      this.emit({ kind: "burst", x: this.p.x, y: this.p.y, color: 0xff62b6, count: 18 });
     }
     if (this.hero === 2) {
       this.money = cell(this.p);
       this.lure = this.t + 5;
+      this.emit({ kind: "wave", x: this.p.x, y: this.p.y, color: 0x76f39c, radius: 3.4 });
+      this.emit({ kind: "burst", x: this.p.x, y: this.p.y, color: 0x76f39c, count: 20 });
     }
   }
   get near() {
@@ -411,16 +472,17 @@ export class Round {
     }
     n.used = true;
     this.sound("ding");
-    this.say(
-      [
-        "Dép này có tương lai!",
-        "Anh quản lý ơi, cười!",
-        "Chưa tới đoạn lên tông!",
-        "Combo giao tận cổng!",
-        "Chào nhân viên thử việc!",
-        "Chạy đâu em in tới đó!",
-      ][n.id - 3],
-    );
+    const npcLine = [
+      "Dép này có tương lai!",
+      "Anh quản lý ơi, cười!",
+      "Chưa tới đoạn lên tông!",
+      "Combo giao tận cổng!",
+      "Chào nhân viên thử việc!",
+      "Chạy đâu em in tới đó!",
+    ][n.id - 3];
+    this.say(npcLine);
+    this.emit({ kind: "bubble", actorId: n.id, text: npcLine, color: "#6ef4dd" });
+    this.emit({ kind: "burst", x: n.x, y: n.y, color: 0x6ef4dd, count: 12 });
     this.cue("npc" + n.id);
     switch (n.id) {
       case 3:
@@ -525,6 +587,8 @@ export class Round {
           this.points += 50;
           this.sound("ding");
           this.say("Nắp chai may mắn +50");
+          this.emit({ kind: "popup", x: cap.x, y: cap.y, text: "+50", color: "#ffdf55" });
+          this.emit({ kind: "burst", x: cap.x, y: cap.y, color: 0xffdf55, count: 8 });
           this.cue("cap");
         }
     const remix = this.event === 4 ? 1.25 : 1;
@@ -550,6 +614,8 @@ export class Round {
     if (this.sing > 0 && this.sing <= t) {
       this.sing = 0;
       this.sound("skill");
+      this.emit({ kind: "wave", x: p.x, y: p.y, color: 0xff6ee7, radius: 3.5 });
+      this.emit({ kind: "shake", power: 0.008, ms: 180 });
       const dx = Math.sign(boss.x - p.x) || 1;
       for (let i = 0; i < 15; i++) this.move(boss, dx * 0.2, 0);
       for (let i = 0; i < 5; i++) this.move(p, -dx * 0.2, 0);
@@ -559,7 +625,15 @@ export class Round {
     if (this.ride > t) this.move(p, p.dir * 8 * dt, 0);
     else if (this.sing > t || this.slide > t) this.move(p, 0, 0);
     else {
-      const slow = this.party && dist(this.guest, p) < 1.6 ? 0.4 : 1;
+      const partySlow = this.party && dist(this.guest, p) < 1.6 ? 0.4 : 1;
+      const trapSlow =
+        this.billTrap &&
+        this.billTrapUntil > t &&
+        this.dash <= t &&
+        dist(this.billTrap, p) < 1.05
+          ? 0.65
+          : 1;
+      const slow = partySlow * trapSlow;
       this.move(p, this.vx * dt * slow, this.vy * dt * slow);
     }
     this.updateGuide();
@@ -585,19 +659,57 @@ export class Round {
         if (a.id === 12 || a.id === 13) {
           this.combo = Math.min(3, this.combo + 1);
           this.comboUntil = t + 8;
-          this.points +=
-            (a.id === 12 ? 200 : 100) * [1, 1.5, 2][this.combo - 1];
+          const gained = (a.id === 12 ? 200 : 100) * [1, 1.5, 2][this.combo - 1];
+          this.points += gained;
+          const mult = this.combo === 3 ? " ×2!" : this.combo === 2 ? " ×1,5!" : "";
+          this.emit({
+            kind: "popup",
+            x: a.x,
+            y: a.y,
+            text: "+" + gained + mult,
+            color: this.combo === 3 ? "#ff7ae2" : a.id === 12 ? "#ffdf45" : "#76f8a6",
+          });
+          this.emit({
+            kind: "burst",
+            x: a.x,
+            y: a.y,
+            color: a.id === 12 ? 0xffdf45 : 0xff6c8e,
+            count: this.combo === 3 ? 14 : 9,
+          });
           if (this.combo > 1) this.sound("combo");
+          if (this.combo === 3 && !this.skillReady && !this.skillRecharged) {
+            this.skillReady = true;
+            this.skillRecharged = true;
+            this.say("Cháy phố! Sạc đầy chiêu!");
+            this.emit({
+              kind: "popup",
+              x: p.x,
+              y: p.y - 0.8,
+              text: "⚡ SẠC CHIÊU!",
+              color: "#63fcff",
+            });
+            this.emit({ kind: "wave", x: p.x, y: p.y, color: 0x63fcff, radius: 2.2 });
+          }
         }
         if (a.id === 13) {
           this.fruit++;
         }
-        if (a.id === 14) this.boost = t + 3;
+        if (a.id === 14) {
+          this.boost = t + 3;
+          this.emit({ kind: "popup", x: a.x, y: a.y, text: "⚡ TĂNG TỐC!", color: "#63fcff" });
+          this.emit({ kind: "burst", x: a.x, y: a.y, color: 0x63fcff, count: 12 });
+        }
         if (a.id === 15 && this.clocks < 2) {
           this.clocks++;
           this.clock += 5;
+          this.emit({ kind: "popup", x: a.x, y: a.y, text: "+5 GIÂY!", color: "#ffe578" });
+          this.emit({ kind: "burst", x: a.x, y: a.y, color: 0xffe578, count: 10 });
         }
-        if (a.id === 16) this.slide = t + 0.7;
+        if (a.id === 16) {
+          this.slide = t + 0.7;
+          this.emit({ kind: "popup", x: a.x, y: a.y, text: "TRƯỢT!", color: "#ffdf45" });
+          this.emit({ kind: "shake", power: 0.006, ms: 160 });
+        }
       }
     const flash = this.cast.some(
       (n) => n.id === 4 && !n.used && this.frame(n, p),
@@ -632,17 +744,50 @@ export class Round {
         if (this.walls.has(e.target)) e.target = e.home;
         if (old !== e.target && chase && t - this.lastShout > 9) {
           this.lastShout = t;
-          this.say(
-            shuffle(
-              [
-                "ANH CHƯA KÝ BILL!",
-                "Còn tiền khăn lạnh!",
-                "Nãy ai đòi khui thêm chai?",
-                "Anh bảo anh quen chủ mà?",
-              ],
-              this.random,
-            )[0],
-          );
+          const shout = shuffle(
+            [
+              "ANH CHƯA KÝ BILL!",
+              "Còn tiền khăn lạnh!",
+              "Nãy ai đòi khui thêm chai?",
+              "Anh bảo anh quen chủ mà?",
+            ],
+            this.random,
+          )[0];
+          this.say(shout);
+          this.emit({ kind: "bubble", actorId: e.id, text: shout, color: "#ff5c77" });
+        }
+        if (
+          i === 0 &&
+          chase &&
+          visible &&
+          t > this.bossLungeCd &&
+          this.event !== 8 &&
+          dist(p, e) < 5.5 &&
+          dist(p, e) > 1.8
+        ) {
+          this.bossLungeUntil = t + 0.65;
+          this.bossLungeCd = t + 7.5;
+          this.emit({ kind: "bubble", actorId: e.id, text: "ĐỨNG LẠI!", color: "#ff5c77" });
+        }
+        if (i === 1 && this.apron <= t && this.guardSees(e, p) && t > this.guardAlertCd) {
+          this.guardAlertUntil = t + 2.2;
+          this.guardAlertCd = t + 7;
+          this.spot = Math.max(this.spot, t + 3);
+          this.sound("near");
+          this.emit({ kind: "bubble", actorId: e.id, text: "CÒI BÁO ĐỘNG!", color: "#ffdf45" });
+          this.emit({ kind: "wave", x: e.x, y: e.y, color: 0xffdf45, radius: 3 });
+        }
+        if (
+          i === 2 &&
+          chase &&
+          t >= this.billTrapCd &&
+          dist(p, e) < 4.5 &&
+          dist(p, e) > 1.1
+        ) {
+          this.billTrap = { x: e.x, y: e.y };
+          this.billTrapUntil = t + 3.2;
+          this.billTrapCd = t + 8;
+          this.emit({ kind: "bubble", actorId: e.id, text: "Ký bill đã!", color: "#fff1c2" });
         }
         if (old !== e.target && chase && this.lastShout === t)
           this.cue("enemy" + e.id);
@@ -673,8 +818,10 @@ export class Round {
       const node = e.route[0],
         v = node ? xy(node) : xy(e.target);
       const len = dist(v, e),
+        lunge = i === 0 && this.bossLungeUntil > t ? 1.22 : 1,
         speed =
           [2.97, 3.15, 2.3][i] *
+          lunge *
           remix *
           (this.event === 8 ? 0.6 : 1) *
           (this.party && dist(this.guest, e) < 1.6 ? 0.3 : 1);
@@ -718,6 +865,11 @@ export class Round {
             }
           }
           this.say("Dép ở lại. Người phải đi!");
+          this.emit({ kind: "hitstop", ms: 85 });
+          this.emit({ kind: "shake", power: 0.012, ms: 260 });
+          this.emit({ kind: "wave", x: p.x, y: p.y, color: 0x69ffff, radius: 2.5 });
+          this.emit({ kind: "burst", x: p.x, y: p.y, color: 0xffdf45, count: 16 });
+          this.emit({ kind: "bubble", actorId: this.hero, text: "Rớt dép rồi!!", color: "#69ffff" });
           this.cue("rescue");
           this.sound("rescue");
         } else {
