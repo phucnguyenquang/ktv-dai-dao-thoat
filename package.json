@@ -1,6 +1,6 @@
 {
   "name": "webgame",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev": "vite",
     "dev:private": "vite --mode personal",
     "build": "tsc --noEmit && vite build && node audit.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview --base /ktv-dai-dao-thoat/"
   },
   "keywords": [],
   "type": "module",

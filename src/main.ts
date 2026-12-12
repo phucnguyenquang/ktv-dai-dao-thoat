@@ -1,8 +1,17 @@
+import { KTVAudio } from "./audio";
+import { joke } from "./dialogue";
 import Phaser from "phaser";
 import "@fontsource/bungee/400.css";
 import "@fontsource/be-vietnam-pro/800.css";
 import "./style.css";
-import { person, room, costume, furniture } from "./art";
+import {
+  person,
+  room,
+  costume,
+  drawClubTile,
+  venueAccent,
+  type Mood,
+} from "./art";
 import {
   Round,
   interior,
@@ -11,10 +20,9 @@ import {
   H,
   names,
   skills,
-  lines,
+  dist,
   medals,
   rules,
-  actions,
   events,
   type Actor,
 } from "./sim";
@@ -25,7 +33,8 @@ const menu = $("main"),
 const btn = (id: string, label: string, cl = "") =>
   `<button id="${id}" class="${cl}">${label}</button>`;
 const click = (id: string, fn: () => void) => ($("#" + id).onclick = fn);
-const img = (i: number) => `<img alt="" draggable="false" src="${person(i)}">`;
+const img = (i: number, mood: Mood = "normal", bare = false) =>
+  `<img alt="" draggable="false" src="${person(i, 0, mood, bare)}">`;
 const icon = (d: string) =>
   `<svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="${d}"/></svg>`;
 const volume = () =>
@@ -33,16 +42,21 @@ const volume = () =>
     "M3 9H7L12 5V19L7 15H3Z " +
       (muted ? "M16 9l6 6m0-6l-6 6" : "M16 8Q20 12 16 16M19 5Q26 12 19 19"),
   );
-let audio: AudioContext | undefined,
+const audio = new KTVAudio();
+let incident = "",
+  highlight = 0,
   muted = false,
   hero = 0,
   inGame = false,
   paused = false,
   serial = 0,
   round: Round,
-  scene: Club,
-  beat = 0;
+  scene: Club;
 let save = {
+  scoreVersion: 2,
+  legacy: [] as { hero: number; points: number; time: number }[],
+  musicVolume: 0.65,
+  effectsVolume: 0.8,
   scores: [] as { hero: number; points: number; time: number }[],
   won: [] as number[],
   badges: [] as number[],
@@ -50,8 +64,26 @@ let save = {
   muted: false,
 };
 try {
-  Object.assign(save, JSON.parse(localStorage.ktv_v2 || "{}"));
-  muted = save.muted;
+  const prior = JSON.parse(localStorage.ktv_v2 || "{}");
+  if (prior && typeof prior === "object") {
+    Object.assign(save, prior);
+    if (prior.scoreVersion !== 2) {
+      save.legacy = save.scores;
+      save.scores = [];
+      save.scoreVersion = 2;
+    }
+    for (const k of ["won", "badges", "scores", "legacy"] as const)
+      if (!Array.isArray(save[k])) save[k] = [];
+    for (const k of ["scores", "legacy"] as const)
+      save[k] = save[k].filter(
+        (r) => r && [r.hero, r.points, r.time].every(Number.isFinite),
+      );
+  }
+  for (const k of ["musicVolume", "effectsVolume"] as const)
+    save[k] = Number.isFinite(save[k])
+      ? Math.max(0, Math.min(1, save[k]))
+      : 0.65;
+  muted = save.muted === true;
 } catch {}
 function persist() {
   try {
@@ -59,55 +91,39 @@ function persist() {
     localStorage.ktv_v2 = JSON.stringify(save);
   } catch {}
 }
-function tone(
-  hz: number,
-  len = 0.12,
-  vol = 0.065,
-  delay = 0,
-  type: OscillatorType = "triangle",
-) {
-  if (!audio || muted) return;
-  const osc = audio.createOscillator(),
-    gain = audio.createGain(),
-    t = audio.currentTime + delay;
-  osc.type = type;
-  osc.frequency.value = hz;
-  gain.gain.setValueAtTime(vol, t);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  osc.connect(gain);
-  gain.connect(audio.destination);
-  osc.start(t);
-  osc.stop(t + len);
-}
-function sound(s: string) {
-  const ns: Record<string, number[]> = {
-    ding: [660, 990],
-    event: [440, 330, 550],
-    skill: [330, 550, 660, 880, 1100],
-    win: [392, 494, 587, 784, 988],
-    lose: [330, 311, 294, 146],
-    bill: [180, 220, 250, 270, 300, 340, 380, 400],
-  };
-  ns[s]?.forEach((n, i) =>
-    tone(
-      n,
-      0.23,
-      0.1,
-      i * (s === "bill" ? 0.045 : 0.095),
-      s === "bill" ? "sawtooth" : "triangle",
-    ),
+audio.setVolumes(save.musicVolume, save.effectsVolume);
+audio.setMuted(muted);
+const audioOn = () => void audio.unlock();
+document.addEventListener("pointerdown", audioOn, { once: true });
+document.addEventListener("keydown", audioOn, { once: true });
+function mixer() {
+  return (
+    '<div class="mix">' +
+    (["musicVolume", "effectsVolume"] as const)
+      .map(
+        (key, i) =>
+          `<label>${i ? "Hiệu ứng" : "Nhạc nền"} <input type="range" data-level="${key}" value="${save[key] * 100}" min="0" max="100"></label>`,
+      )
+      .join("") +
+    "</div>"
   );
 }
-function audioOn() {
-  audio ??= new AudioContext();
-  void audio.resume();
-}
+document.addEventListener("input", (e) => {
+  const el = e.target as HTMLInputElement;
+  const key = el.dataset.level;
+  if (key === "musicVolume" || key === "effectsVolume") {
+    save[key] = el.valueAsNumber / 100;
+    audio.setVolumes(save.musicVolume, save.effectsVolume);
+    persist();
+  }
+});
 function mute() {
   audioOn();
   muted = !muted;
   persist();
   $("#sound").innerHTML = volume();
-  tone(700);
+  audio.setMuted(muted);
+  audio.cue("select");
 }
 const mapNames = ["Kim Cương", "Thiên Đường", "Hoàng Gia"];
 function dialog(title: string, s: string) {
@@ -118,12 +134,19 @@ function dialog(title: string, s: string) {
 function trophy() {
   dialog(
     "Bảng vàng",
-    save.scores
+    (save.scores
       .map(
         (r, i) =>
           `<p>#${i + 1}　${names[r.hero]} · ${r.time}s <b>${r.points} đ</b></p>`,
       )
-      .join("") || "<p>Chưa ai thoát được!</p>",
+      .join("") || "<p>Chưa ai thoát được!</p>") +
+      (save.legacy.length
+        ? "<details><summary>Kỷ lục phiên bản 1</summary>" +
+          save.legacy
+            .map((r) => `<p>${names[r.hero]} · ${r.time}s · ${r.points} đ</p>`)
+            .join("") +
+          "</details>"
+        : ""),
   );
   modal
     .querySelector("button")!
@@ -141,13 +164,16 @@ function trophy() {
     );
 }
 function lobby() {
+  paused = false;
+  audio.setPaused(document.hidden);
+  audio.setScene("lobby", 0);
   inGame = false;
   serial++;
   scene?.scene.pause();
   menu.innerHTML = `<section id="lobby">
  <div class="back" style="background-image:url('${room()}')"></div>
  <nav>${btn("record", icon("M6 3H18V9Q18 15 12 15Q6 15 6 9ZM6 5H2Q2 12 7 11M18 5H22Q22 12 17 11M12 15V20M7 21H17") + "<span>Bảng vàng</span>")}<aside>${btn("help", "?")}${btn("sound", volume())}</aside></nav>
- <header><i>★ KTV ★</i><h1>Đại Đào Thoát</h1><strong>HÓA ĐƠN 18.680.000Đ　 /　 VÍ 47.000Đ</strong></header>
+ <header><i>★ KTV • ĐÊM NAY AI BAO? ★</i><h1>Đại Đào Thoát</h1><strong>HÓA ĐƠN 18.680.000Đ　 /　 VÍ 47.000Đ</strong></header>
  <div class="select"><em>CHỌN ĐẠI GIA</em></div>
  <div class="trio">${skills.map((s, i) => `<button id="pick${i}" class="pick"><div class="crew">${img(3 + 2 * i)}${img(4 + 2 * i)}${img(i)}</div><div class="tag"><b>${names[i]}</b><span>${s}</span></div></button>`).join("")}</div>
  <footer><div id="desc"></div>${btn("start", "Chạy ngay ▶", "go")}</footer></section>`;
@@ -158,7 +184,7 @@ function lobby() {
     );
     $("#desc").innerHTML =
       "“" +
-      lines[i] +
+      joke("pick" + i) +
       "” <span>" +
       [
         "Tăng tốc 80% và né bắt 4 giây",
@@ -171,7 +197,7 @@ function lobby() {
   skills.forEach((_, i) =>
     click("pick" + i, () => {
       select(i);
-      tone(450 + i * 80);
+      audio.cue("select");
     }),
   );
   click("record", trophy);
@@ -182,23 +208,42 @@ function lobby() {
   click("help", () =>
     dialog(
       "Luật xù bill",
-      `<p>Chạy lên cửa EXIT màu xanh trong 90 giây. Đừng để bị tóm! Theo dõi chấm vàng trên bản đồ.</p><p>Di chuyển bằng WASD, phím mũi tên hoặc cần ảo. Space tung chiêu một lần. E tương tác với chị em. Esc tạm dừng.</p><p>🎤 +200　🍉 +100　⚡ Tăng tốc<br>⏰ +5 giây　🍌 Trượt chân</p><p>Thắng +1.000 và 20 điểm mỗi giây còn lại. Kỷ lục lưu trên thiết bị này.</p>`,
+      `<p>Chạy lên cửa EXIT màu xanh trong 90 giây. Theo mũi tên xanh. Lần đầu bị tóm chỉ mất dép, lần sau ở lại rửa ly!</p><p>Di chuyển bằng WASD, phím mũi tên hoặc cần ảo. Space tung chiêu một lần. E tương tác với chị em. Esc tạm dừng.</p><p>🎤 +200　🍉 +100　⚡ Tăng tốc<br>⏰ +5 giây　🍌 Trượt chân</p><p>Nhặt mic hoặc trái cây cách nhau tối đa 8 giây để nhân điểm ×1,5 rồi ×2. Nắp chai +50.</p><p>Thắng +1.000 và 20 điểm mỗi giây còn lại. Kỷ lục lưu trên thiết bị này.</p>${mixer()}`,
     ),
   );
 }
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function intro() {
   audioOn();
-  sound("bill");
   const key = ++serial;
-  menu.innerHTML = `<section class="cover"><article><h2>KTV • VIP 03</h2>Phòng VIP <b>2.500.000</b><br>Bia & đồ uống <b>5.400.000</b><br>6 dĩa trái cây <b>3.600.000</b><br>Phục vụ <b>6.000.000</b><br>Khăn lạnh <b>180.000</b><br>Phí hát quá dở <b>1.000.000</b><hr>THÀNH TIỀN <b>18.680.000đ</b><h2>Ủa, ai nói bao?!</h2></article>${btn("skip", "Bỏ qua ▶")}</section>`;
+  $("#lobby").inert = true;
+  menu.insertAdjacentHTML(
+    "beforeend",
+    `<section class="cover intro"><article><h2>KTV • VIP 03</h2>Phòng VIP <b>2.500.000</b><br>Bia & nước <b>5.400.000</b><br>6 dĩa trái cây <b>3.600.000</b><br>Phục vụ <b>6.000.000</b><br>Khăn lạnh <b>180.000</b><br>Phí tổn thương thính giác <b>1.000.000</b><hr>THÀNH TIỀN <b>18.680.000đ</b><br>Số dư cả nhóm <b>47.000đ</b></article><div id="talk"></div>${btn("skip", "Bỏ qua ▶")}</section>`,
+  );
   click("skip", () => start());
-  await wait(2400);
-  for (let i = 3; i; i--) {
-    if (serial !== key) return;
-    $("article").innerHTML = "<h2>" + i + "</h2>";
-    tone(750);
-    await wait(550);
+  await wait(450);
+  if (key !== serial) return;
+  audio.setScene("bill");
+  audio.cue("bill");
+  await wait(1500);
+  for (const [id, line] of [
+    "Ủa, ai nói bao?",
+    "Tao nói bao vui.",
+    "Tao đặt xe rồi.",
+    "Các anh đi đâu đấy?",
+  ].entries()) {
+    if (key !== serial) return;
+    const speaker = id === 3 ? 9 : id;
+    $("#talk").innerHTML =
+      img(speaker, "panic") +
+      "<span>" +
+      names[speaker] +
+      "<br><strong>" +
+      line +
+      "</strong></span>";
+    if (id === 3) audio.cue("near");
+    await wait(1100);
   }
   if (key === serial) start();
 }
@@ -213,12 +258,14 @@ function reset() {
 function pause(value: boolean) {
   if (!inGame || paused === value) return;
   paused = value;
+  audio.setPaused(value);
   reset();
   $("#pauseLayer").hidden = !value;
   if (!value) audioOn();
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause(true);
+  audio.setPaused(document.hidden || paused);
 });
 window.addEventListener("blur", () => pause(true));
 window.addEventListener("keydown", (e) => {
@@ -231,20 +278,68 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyE") round.interact();
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
-function start(map = Math.floor(Math.random() * 3)) {
+function start(map = Math.floor(Math.random() * 3), seed?: number) {
   serial++;
   reset();
   paused = false;
-  round = new Round(hero, map);
+  round = new Round(hero, map, seed);
+  audio.setPaused(false);
+  audio.update({ danger: 0, remaining: 90, remix: false });
+  audio.setScene("run", map);
+  incident = "";
+  highlight = 0;
+  let lockedLine = "",
+    lockedUntil = 0,
+    lockedPriority = 0;
+  round.cue = (key) => {
+    const priority =
+      key === "rescue"
+        ? 5
+        : key.startsWith("enemy")
+          ? 3
+          : key.startsWith("npc")
+            ? 4
+            : key.startsWith("event")
+              ? 3
+              : key === "skill"
+                ? 2
+                : 1;
+    const line = joke(key === "skill" ? key + hero : key);
+    if (round.t < lockedUntil && priority < lockedPriority) {
+      round.notice = lockedLine;
+      round.expire = lockedUntil;
+    } else {
+      if (line) round.notice = line;
+      lockedLine = round.notice;
+      lockedUntil = round.t + 1.6;
+      lockedPriority = priority;
+    }
+    if (priority >= highlight) {
+      incident = key === "rescue" ? "Dép ở lại. Người phải đi!" : round.notice;
+      highlight = priority;
+    }
+    const fx: Record<string, string> = {
+      npc3: "slipper",
+      npc5: "feedback",
+      npc6: "trolley",
+      npc8: "cash",
+      event3: "phone",
+      event7: "phone",
+      event8: "feedback",
+      enemy9: "near",
+    };
+    if (fx[key]) audio.cue(fx[key]);
+  };
   round.sound = (s) => {
-    sound(s);
+    audio.cue(s === "combo" ? "cash" : s === "rescue" ? "slipper" : s);
     if (s === "skill")
-      $("#boom").innerHTML = "<div>" + img(hero) + skills[hero] + "</div>";
+      $("#boom").innerHTML =
+        "<div>" + img(hero, "skill") + skills[hero] + "</div>";
   };
   menu.innerHTML = `<div id="hud"><canvas id="mini" width="75" height="255"></canvas><div id="top"><div id="stats"></div>${btn("sound", volume())}${btn("pause", "Ⅱ")}</div>
- <div id="toast"></div><div id="boom"></div><div id="call">Mẹ gọi video… ${btn("reject", "Từ chối")}</div>
+ <div id="chain"></div><div id="toast"></div><div id="boom"></div><div id="call">Mẹ gọi video… ${btn("reject", "Từ chối")}</div>
  <div id="stick"><i></i></div>${btn("power", "")}${btn("use", "")}
- <div id="pauseLayer" class="cover" hidden><h2>Tạm dừng</h2>${btn("resume", "Chạy tiếp", "go")}${btn("back", "Về phòng VIP")}</div></div>`;
+ <div id="pauseLayer" class="cover" hidden><h2>Tạm dừng</h2>${mixer()}${btn("resume", "Chạy tiếp", "go")}${btn("back", "Về phòng VIP")}</div></div>`;
   click("sound", mute);
   click("pause", () => pause(true));
   click("resume", () => pause(false));
@@ -254,7 +349,7 @@ function start(map = Math.floor(Math.random() * 3)) {
   click("reject", () => {
     round.spot = round.t + 4;
     round.event = -1;
-    sound("event");
+    audio.cue("event");
     round.say("Mẹ gọi lại to hơn!");
   });
   $("#power").onpointerdown = (e) => {
@@ -268,6 +363,7 @@ function start(map = Math.floor(Math.random() * 3)) {
   const pad = $("#stick");
   let id = -1;
   pad.onpointerdown = (e) => {
+    if (id !== -1 || paused) return;
     id = e.pointerId;
     pad.setPointerCapture(id);
     move(e);
@@ -277,7 +373,12 @@ function start(map = Math.floor(Math.random() * 3)) {
     const b = pad.getBoundingClientRect(),
       x = e.clientX - b.x - b.width / 2,
       y = e.clientY - b.y - b.height / 2,
-      k = Math.max(Math.hypot(x, y), b.width * 0.32);
+      k = Math.max(Math.hypot(x, y), b.width * 0.25);
+    if (Math.hypot(x, y) < b.width * 0.05) {
+      joy = [0, 0];
+      $("#stick i").style.transform = "";
+      return;
+    }
     joy = [x / k, y / k];
     $("#stick i").style.transform =
       "translate(" +
@@ -291,7 +392,7 @@ function start(map = Math.floor(Math.random() * 3)) {
     id = -1;
     reset();
   };
-  beat = 0;
+
   scene.scene.resume();
   scene.mount();
   inGame = true;
@@ -303,7 +404,8 @@ function finish() {
   const r = round,
     win = r.end === "win",
     unlock: string[] = [];
-  sound(r.end);
+  audio.setScene(win ? "win" : "lose");
+  const best = save.scores[0]?.points;
   if (win) {
     if (!save.won.includes(hero)) save.won.push(hero);
     save.scores.push({ hero, points: r.points, time: Math.round(r.t) });
@@ -325,16 +427,51 @@ function finish() {
     }
   });
   persist();
-  const joke = [
-    "🍽️ Còn 3.736 cái chén nữa là hết nợ.",
-    "🎤 Ca sĩ thường trú. Khách đã về hết.",
-    "🛵 Giữ xe 5.000đ. Còn 3.735 chiếc.",
-  ][hero];
-  menu.innerHTML = `<section class="cover result"><h2>${win ? "Xù thành công!" : r.reason}</h2><div class="finale">${img(hero)}${win ? img(8) + '<div class="qr">₫</div>' : ["🍽️", "🎤", "🛵"][hero]}</div>
- <strong>${win ? "“Anh ơi, anh để quên điện thoại!”<br>Thoát người. Chưa thoát bill." : joke}</strong>
- <p>${mapNames[r.map]} · ${Math.round(r.t)} giây · ${r.points} điểm</p>${unlock.length ? "★ " + unlock.join(" • ") : ""}
- ${btn("again", "Chơi lại ↻", "go")}${btn("home", "Đổi đại gia")}</section>`;
-  click("again", () => start());
+  const ending = win
+    ? r.apron > r.t
+      ? 2
+      : r.missingShoe
+        ? 1
+        : 0
+    : r.reason === "Hết giờ"
+      ? 4
+      : 3;
+  const title = [
+    "Thoát nạn",
+    "Chân trần đại hiệp",
+    "Nhân viên xuất sắc",
+    "Ở lại rửa ly",
+    "Gia hạn phòng",
+  ][ending];
+  const art = [
+    '<span class="taxi">🛵</span>',
+    '<span class="shoe">🩴</span>',
+    '<span class="shift">LỊCH TRỰC<br>Thứ Hai → Chủ Nhật</span>',
+    img(9) + '<span class="cups">🥛<br>🥛🥛<br>🥛🥛🥛</span>',
+    '<span class="shift bill">+ 1 GIỜ<br>2.500.000đ</span>',
+  ][ending];
+  const bonus = win ? 1000 + Math.floor(r.clock) * 20 : 0;
+  const tip =
+    !win && !r.used
+      ? "Chiêu còn nguyên. Người thì hết đường."
+      : ending === 4
+        ? "Lối STAFF giúp rút ngắn đường chạy."
+        : r.fruit < 4
+          ? "Gom mic và trái cây trong 8 giây để nhân điểm."
+          : "Thử thoát mà không dùng chiêu nhé!";
+  const delta =
+    best === undefined
+      ? win
+        ? "Kỷ lục đầu tiên!"
+        : "Chưa có kỷ lục"
+      : r.points === best
+        ? "Bằng kỷ lục"
+        : (r.points > best ? "+" : "") + (r.points - best) + " so với kỷ lục";
+  menu.innerHTML = `<section class="cover result"><div class="resultArt"><h2>${title}</h2><div class="finale scene${ending}">${img(hero, win ? "win" : "panic", r.missingShoe)}${art}</div><strong>${joke("end" + ending)}</strong></div>
+  <div class="resultInfo"><article><b>${Math.ceil(r.clock)}s còn lại</b>${mapNames[r.map]} · ${Math.round(r.t)}s<br>${win ? "Đã thoát" : r.reason}<b>${r.points} điểm</b><br>Nhặt đồ ${r.points - bonus} + Thoát ${bonus}<hr>${delta}<small>${incident || "Cả nhóm còn đúng 47.000đ!"}</small></article>
+  ${unlock.length ? "★ " + unlock.join(" • ") : ""}<p>${tip}</p>
+  ${btn("again", "Chạy lại ↻", "go")}${btn("home", "Đổi đại gia")}</div></section>`;
+  click("again", () => start(r.map));
   click("home", lobby);
 }
 function set(id: string, s: string) {
@@ -358,19 +495,34 @@ function hud(r: Round) {
             ? "Hành lang"
             : "Sảnh"),
   );
+  set(
+    "#chain",
+    r.combo
+      ? ["", "Khách thường ×1", "Khách VIP ×1,5", "Khách không trả tiền ×2"][
+          r.combo
+        ] +
+          " · " +
+          Math.ceil(r.comboUntil - t) +
+          "s"
+      : "",
+  );
   $("#stats").style.color = r.clock < 10 ? "#ff737b" : "white";
   $("#toast").classList.toggle("low", r.p.y < 6);
   set(
     "#toast",
-    t < r.expire
-      ? r.notice
-      : r.event >= 0
-        ? events[r.event]
-        : n
-          ? names[n.id]
-          : r.clock < 10
-            ? "CHẠY ĐI!!!"
-            : "",
+    r.rescueUntil > t
+      ? "Dép ở lại. Người phải đi!"
+      : [18, 42].some((v) => t >= v - 2 && t < v)
+        ? "Sắp tới • " + events[r.queue[r.fired]]
+        : t < r.expire
+          ? r.notice
+          : r.event >= 0
+            ? events[r.event]
+            : n
+              ? names[n.id]
+              : r.clock < 10
+                ? "CHẠY ĐI!!!"
+                : "",
   );
   $("#call").hidden = r.event !== 3;
   set(
@@ -383,7 +535,20 @@ function hud(r: Round) {
   $("#use").hidden = !n && r.apron <= t;
   set(
     "#use",
-    (r.apron > t ? "Cởi tạp dề" : n ? actions[n.id - 3] : "") + " · E",
+    (r.apron > t
+      ? "Cởi tạp dề"
+      : n
+        ? names[n.id].split(" ")[0] +
+          " · " +
+          [
+            "Tăng tốc",
+            r.frame(n, r.enemies[0]) ? "Giữ quản lý" : "Dụ quản lý lại gần",
+            "Hát đẩy lùi",
+            "Đi xe đẩy",
+            "Cải trang",
+            "Chặn đường",
+          ][n.id - 3]
+        : "") + " · E",
   );
   const g = $<HTMLCanvasElement>("#mini").getContext("2d")!;
   g.fillStyle = "#160f2b";
@@ -410,6 +575,11 @@ class Club extends Phaser.Scene {
   fx!: Phaser.GameObjects.Graphics;
   decor!: Phaser.GameObjects.Graphics;
   last = -1;
+  accents: Phaser.GameObjects.Image[] = [];
+  guests: Phaser.GameObjects.Image[] = [];
+  dropped!: Phaser.GameObjects.Text;
+  caps: Phaser.GameObjects.Text[] = [];
+  floorMap = -1;
   create() {
     scene = this;
     faces.forEach((im, key) => this.textures.addImage(key, im));
@@ -418,6 +588,7 @@ class Club extends Phaser.Scene {
   mount() {
     this.children.removeAll(true);
     this.cast.clear();
+    this.accents = [];
     this.last = -1;
     const r = round,
       c = this.cameras.main,
@@ -442,77 +613,98 @@ class Club extends Phaser.Scene {
         .setOrigin(0.5);
     for (let k = 0; k < 14; k++) {
       const key = "floor" + k;
+      if (this.floorMap === r.map && this.textures.exists(key)) {
+        this.add.image(-28, (k * 6 - 0.5) * S, key).setOrigin(0);
+        continue;
+      }
       if (this.textures.exists(key)) this.textures.remove(key);
       const tex = this.textures.createCanvas(key, W * S, 7 * S)!,
         g = tex.context;
-      const tint = k < 4 ? "#185269" : k < 9 ? "#572684" : "#922169";
+
       for (let y = 0; y < (k === 13 ? 7 : 6); y++)
         for (let x = 0; x < W; x++) {
           const row = y + k * 6,
             block = r.walls.has(row * W + x);
           g.save();
           g.translate(x * S, y * S);
-          g.fillStyle = (row + x) % 2 ? "#2b1c4c" : "#312154";
-          g.fillRect(0, 0, S, S);
-          if (row % 6 === 0 && !block) {
-            g.fillStyle = "#2d6669";
-            g.fillRect(0, 0, S, S);
-            g.fillStyle = "#5bfbcc";
-            g.beginPath();
-            g.moveTo(13, 34);
-            g.lineTo(28, 18);
-            g.lineTo(43, 34);
-            g.lineTo(28, 27);
-            g.fill();
-          }
-          if (block && props.has(row * W + x)) {
-            furniture(g, props.get(row * W + x)!, k < 4 ? 0 : k < 9 ? 1 : 2);
-          } else if (block) {
-            g.fillStyle = "#100d28";
-            g.fillRect(0, 0, S, S);
-            g.fillStyle = tint;
-            g.fillRect(1, 3, S - 2, 36);
-            g.fillStyle = "#322043";
-            g.fillRect(3, 9, S - 6, 24);
-            g.fillStyle = k < 4 ? "#66ffe0" : k < 9 ? "#c588ff" : "#ff73bc";
-            g.shadowColor = g.fillStyle;
-            g.shadowBlur = 9;
-            g.fillRect(0, 4, S, 3);
-            g.fillRect(2, 38, S - 4, 2);
-            if (x % 7 === 2 && y === 0) {
-              g.fillStyle = "#170e36";
-              g.fillRect(1, 0, S - 2, S - 2);
-              g.strokeStyle = "#ffcb62";
-              g.strokeRect(4, 3, S - 8, S - 8);
-              g.fillStyle = "#ffe492";
-              g.font = "bold 16px Arial";
-              g.fillText(String(101 + k * 3 + Math.floor(x / 7)), 14, 32);
-            } else if ((x + k) % 6 === 0) {
-              g.font = "bold 20px Arial";
-              g.fillText("VIP", 10, 29);
-            } else {
-              g.font = "bold 22px Arial";
-              g.fillText("♫", 17, 29);
-            }
-          } else if (x === 2 || x === 22) {
-            g.fillStyle = "#774995";
-            g.fillRect(24, 16, 8, 3);
-            g.fillRect(24, 27, 8, 3);
-          }
+          drawClubTile(g, {
+            x,
+            row,
+            map: r.map,
+            zone: k < 4 ? 0 : k < 9 ? 1 : 2,
+            blocked: block,
+            prop: props.get(row * W + x),
+            size: S,
+          });
           g.restore();
         }
+      // Bake overlapping pools of coloured stage light into each room once.
+      g.save();
+      g.globalCompositeOperation = "screen";
+      for (const col of [4, 12, 20]) {
+        const x = (col + 0.5) * S,
+          y = (col === 12 ? 2 : 4) * S;
+        const wash = g.createRadialGradient(x, y, 5, x, y, 240);
+        const color = [
+          ["#3c5fff", "#dd31ff"],
+          ["#ff9846", "#eb295b"],
+          ["#ffc840", "#f33585"],
+        ][r.map][col === 12 ? 1 : 0];
+        wash.addColorStop(0, color + "48");
+        wash.addColorStop(1, color + "00");
+        g.fillStyle = wash;
+        g.fillRect(x - 240, y - 240, 480, 480);
+      }
+      g.restore();
       tex.refresh();
       this.add.image(-28, (k * 6 - 0.5) * S, key).setOrigin(0);
     }
     for (let k = 0; k < 14; k++) {
       const y = k * 6 + 3;
-      label(1, y, k % 2 ? "🛋️" : "🪴", 45);
-      label(23, y, k % 2 ? "🔊" : "🛋️", 45);
+      this.floorMap = r.map;
+      const accent = (
+        name: string,
+        x: number,
+        row: number,
+        w: number,
+        h: number,
+      ) => {
+        const im = this.add.image(x * S, row * S, name).setDisplaySize(w, h);
+        this.accents.push(im);
+        return im;
+      };
+      const left = (r.map + k) % 2 === 0,
+        x = left ? 7 : 17;
+      const blocked = (x: number, y: number) => r.walls.has(y * W + x);
+      if ([x - 1, x, x + 1].every((v) => blocked(v, y + 2)))
+        accent(k === 0 ? "desk" : "sofa", x, y + 2, 163, 80);
+      accent(["staff", "search", "guest"][k % 3], 1, y, 55, 67);
+      accent(k % 3 === 1 ? "plant" : "guest", 23, y, 52, 65);
+      const screenX = Array.from({ length: 20 }, (_, i) => i + 2).find(
+        (a) =>
+          [a - 1, a, a + 1].every((b) => blocked(b, y - 3)) &&
+          Math.abs(a - x) > 5,
+      );
+      if (screenX)
+        accent(k % 4 === 0 ? "toilet" : "screen", screenX, y - 3, 142, 65);
+      const wallX = Array.from({ length: 17 }, (_, i) => i + 4).find(
+        (a) =>
+          [a - 1, a, a + 1].every((b) => r.walls.has((y - 3) * W + b)) &&
+          Math.abs(a - x) < 3,
+      );
+      if (wallX && k > 0)
+        accent(
+          ["disco", "birthday", "chandelier"][r.map],
+          wallX,
+          y - 3,
+          r.map === 2 ? 121 : 78,
+          r.map === 2 ? 91 : 73,
+        );
       const door = Array.from({ length: 23 }, (_, i) => i + 1).filter(
         (x) => !r.walls.has((y - 3) * W + x),
       );
       const labelText =
-        k === 0 ? "LỄ TÂN" : k < 4 ? "LOBBY" : k < 9 ? "KARAOKE" : "VIP";
+        k === 0 ? "LỄ TÂN" : k < 4 ? "SẢNH" : k < 9 ? "KARAOKE" : "VIP";
       for (const x of [5, 19])
         label(
           x,
@@ -544,6 +736,13 @@ class Club extends Phaser.Scene {
       if (a.id >= 3 && a.id < 9)
         label(a.x, a.y - 1.33, names[a.id], 15, "#ffe59f");
     }
+    this.dropped = label(0, 0, "🩴", 34).setVisible(false);
+    this.caps = [0, 1, 2].map(() =>
+      label(0, 0, "✪", 36, "#ffcc51").setVisible(false),
+    );
+    this.guests = [0, 1, 2].map(() =>
+      this.add.image(0, 0, "guest").setDisplaySize(48, 62).setVisible(false),
+    );
     this.fx = this.add.graphics().setDepth(9000);
     this.cameras.main.startFollow(this.cast.get(r.p)!, true, 1, 1);
     this.resize();
@@ -576,12 +775,65 @@ class Club extends Phaser.Scene {
       p = r.p,
       g = this.decor.clear(),
       fx = this.fx.clear();
-    if (t > beat || beat > t + 1) {
-      beat = t + (r.clock < 10 ? 0.14 : r.event === 4 ? 0.16 : 0.23);
-      const i = Math.floor(t * 4) % 8;
-      tone([110, 165, 220, 330, 130, 196, 262, 196][i], 0.16, 0.044);
-      if (i % 2 === 0) tone(64, 0.19, 0.09, 0, "sine");
-      if (p.moving && r.shoe > t) tone(190, 0.08, 0.15, 0, "square");
+    const danger = Math.min(
+      ...r.enemies
+        .filter((e) => e.active && e.until <= t)
+        .map((e) => dist(e, p)),
+    );
+    audio.update({
+      remaining: r.clock,
+      remix: r.event === 4,
+      danger: 1 - danger / 11,
+      percussion: r.event === 8,
+    });
+    this.dropped.setVisible(!!r.droppedShoe);
+    if (r.droppedShoe)
+      this.dropped.setPosition(r.droppedShoe.x * S, r.droppedShoe.y * S);
+    this.caps.forEach((el, i) => {
+      const cap = r.caps[i];
+      el.setVisible(!!cap && !cap.used);
+      if (cap) el.setPosition(cap.x * S, cap.y * S);
+    });
+    if (!reduced)
+      for (const im of this.accents) {
+        if (Math.abs(im.y - p.y * S) > 900) continue;
+        const kind = im.texture.key;
+        if (kind === "screen") im.setAlpha(0.84 + 0.16 * Math.sin(5 * t));
+        else if (kind === "guest" || kind === "search" || kind === "staff")
+          im.setAngle((r.event === 11 ? 19 : 5) * Math.sin(t * 6 + im.x));
+        else if (kind === "disco" || kind === "chandelier")
+          im.setAngle(5 * Math.sin(2 * t)).setAlpha(
+            0.88 + 0.12 * Math.cos(t * 4),
+          );
+      }
+    if (r.guide) {
+      const aim = r.see(p, r.guide)
+        ? r.guide
+        : xy(
+            r.route
+              .slice(0, 5)
+              .reverse()
+              .find((i) => r.see(p, xy(i))) ??
+              r.route[0] ??
+              37,
+          );
+      const a = Math.atan2(aim.y - p.y, aim.x - p.x);
+      const point = (d: number, w: number) =>
+        new Phaser.Math.Vector2(
+          p.x * S + d * Math.cos(a) - w * Math.sin(a),
+          p.y * S - 15 + d * Math.sin(a) + w * Math.cos(a),
+        );
+      const d = 76 + (reduced ? 0 : 4 * Math.sin(t * 6));
+      fx.lineStyle(14, 0x0d1b2a, 0.95).strokePoints([
+        point(d, -13),
+        point(d + 12, 0),
+        point(d, 13),
+      ]);
+      fx.lineStyle(7, 0x5affbe).strokePoints([
+        point(d, -13),
+        point(d + 12, 0),
+        point(d, 13),
+      ]);
     }
     for (const a of r.items) {
       const el = this.children.getByName("item" + a.home)!;
@@ -595,8 +847,14 @@ class Club extends Phaser.Scene {
       im.setVisible(a.active);
       if (!a.active) continue;
       const frame =
-        a.moving && !reduced ? (Math.floor(t * 10) % 2 ? 1 : -1) : 0;
-      im.setTexture(a.id + "-" + frame)
+        a.moving && !reduced
+          ? Math.floor(t * (a === p ? [12, 9, 10][hero] : 10)) % 2
+            ? 1
+            : -1
+          : 0;
+      im.setTexture(
+        a.id + "-" + frame + (a === p && r.missingShoe ? "bare" : ""),
+      )
         .setPosition(X, Y + frame * 2)
         .setFlipX(a.dir < 0)
         .setDepth(100 + Y);
@@ -607,7 +865,7 @@ class Club extends Phaser.Scene {
         a === p ? 0xffdc46 : foe ? 0xff395e : 0x41eed2,
         0.9,
       ).strokeEllipse(X, Y + 8, 52, 21);
-      if (a === p)
+      if (a === p && !r.guide)
         fx.fillStyle(0xffdf45).fillTriangle(
           X - 9,
           Y - 84,
@@ -623,6 +881,25 @@ class Club extends Phaser.Scene {
         if (a.until > t) im.setAngle(Math.sin(t * 18) * 12);
         else im.setAngle(0);
       }
+      if (
+        a !== p &&
+        !reduced &&
+        (r.event === 11 ||
+          (a.id === 9 && (r.event === 6 || (r.live && a.until > t))) ||
+          (a.used && r.live && a.id === 4))
+      )
+        im.setAngle(Math.sin(t * 12) * 17);
+      if (a === p && r.rescueUntil > t)
+        fx.lineStyle(3, 0x69ffff, 0.85).strokeCircle(X, Y - 22, 40);
+      if (a === p && hero === 2 && p.moving && !reduced) {
+        const f = (t * 2) % 1;
+        g.fillStyle(0x82e3a4, 1 - f).fillRect(
+          X - p.dir * (30 + 35 * f),
+          Y - 45 - 22 * Math.sin(f * Math.PI),
+          13,
+          7,
+        );
+      }
       if (a === p && p.moving && !reduced) {
         for (let j = 0; j < 3; j++)
           g.fillStyle(r.dash > t ? 0xffde4f : 0xffe1fa, 0.34).fillCircle(
@@ -631,6 +908,8 @@ class Club extends Phaser.Scene {
             4 - j,
           );
       }
+      if (a.used && a.id >= 3 && a.id < 9 && dist(a, p) < 2.5)
+        im.setAngle(reduced ? 0 : 10 * Math.sin(t * 8)).setAlpha(0.82);
       if (a.id === 4 && !a.used)
         g.fillStyle(0xff6ca2, 0.23).fillTriangle(
           X,
@@ -659,7 +938,7 @@ class Club extends Phaser.Scene {
           );
       }
     }
-    if (r.shoe > t)
+    if (r.shoe > t && !r.missingShoe)
       fx.fillStyle(0xffe720)
         .fillRoundedRect(p.x * S - 16, p.y * S + 8, 13, 7, 3)
         .fillRoundedRect(p.x * S + 2, p.y * S + 8, 13, 7, 3);
@@ -680,8 +959,16 @@ class Club extends Phaser.Scene {
         );
     }
     if (r.paper > t) {
-      const b = xy(r.bar);
-      g.fillStyle(0xfff2ca).fillRect(b.x * S - 82, b.y * S, 164, 13);
+      const b = xy(r.bar),
+        len = reduced ? 164 : Math.min(164, (t + 3 - r.paper) * 450);
+      g.fillStyle(0xfff2ca).fillRect(b.x * S - 82, b.y * S, len, 13);
+      for (let x = 3; x < len - 4; x += 5)
+        g.fillStyle(0x58314b).fillRect(
+          b.x * S - 82 + x,
+          b.y * S + 2,
+          2,
+          5 + (x % 5),
+        );
     }
     if (r.lure > t) {
       const b = xy(r.money);
@@ -693,19 +980,23 @@ class Club extends Phaser.Scene {
           10,
         );
     }
-    if (r.party)
-      for (let j = -1; j <= 1; j++)
-        g.fillStyle(0xff77cc)
-          .fillCircle((r.guest.x + j) * S, r.guest.y * S, 22)
-          .fillStyle(0xffca51)
-          .fillTriangle(
-            (r.guest.x + j) * S - 14,
-            r.guest.y * S - 16,
-            (r.guest.x + j) * S + 14,
-            r.guest.y * S - 16,
-            (r.guest.x + j) * S,
-            r.guest.y * S - 50,
-          );
+    this.guests.forEach((im, i) => {
+      const duet = r.event === 6;
+      im.setVisible(r.party || (duet && i === 0) || (r.event === 9 && i < 2));
+      if (!im.visible) return;
+      const at = duet ? r.enemies[0] : r.guest;
+      im.setPosition(
+        (at.x + (duet ? 0.8 : i - (r.party ? 1 : 0.5))) * S,
+        at.y * S - 18,
+      )
+        .setFlipX(i === 1)
+        .setAngle(reduced ? 0 : 13 * Math.sin(t * 10 + i));
+    });
+    if (r.event === 7)
+      fx.fillStyle(0x23143d)
+        .fillRoundedRect(p.x * S + 13, p.y * S - 44, 13, 23, 3)
+        .fillStyle(0x7afae4)
+        .fillRect(p.x * S + 15, p.y * S - 42, 9, 16);
     if (r.event === 0) {
       const X = p.x * S,
         Y = p.y * S;
@@ -738,16 +1029,35 @@ class Club extends Phaser.Scene {
 }
 async function init() {
   await costume();
-  await Promise.all(
-    Array.from({ length: 36 }, async (_, k) => {
-      const i = Math.floor(k / 3),
-        f = (k % 3) - 1,
-        im = new Image();
-      im.src = person(i, f);
-      await im.decode();
-      faces.set(i + "-" + f, im);
-    }),
-  );
+  async function preload(key: string, url: string) {
+    const im = new Image();
+    im.src = url;
+    await im.decode();
+    faces.set(key, im);
+  }
+  const jobs: Promise<void>[] = [];
+  for (const key of [
+    "screen",
+    "disco",
+    "guest",
+    "plant",
+    "staff",
+    "search",
+    "desk",
+    "chandelier",
+    "birthday",
+    "toilet",
+    "sofa",
+  ] as const)
+    jobs.push(preload(key, venueAccent(key)));
+  for (let id = 0; id < 12; id++)
+    for (const frame of [-1, 0, 1]) {
+      const key = id + "-" + frame;
+      jobs.push(preload(key, person(id, frame, id < 3 ? "run" : "normal")));
+      if (id < 3)
+        jobs.push(preload(key + "bare", person(id, frame, "run", true)));
+    }
+  await Promise.all(jobs);
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: "game",
@@ -764,6 +1074,9 @@ async function init() {
     Object.assign(window, {
       debugKTV: {
         start,
+        get audio() {
+          return audio.status;
+        },
         get round() {
           return round;
         },

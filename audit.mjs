@@ -3,11 +3,19 @@ import { execFileSync } from "node:child_process";
 const files = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
   .split("\0")
   .filter(Boolean);
+const documentation = new Set([
+  "AGENTS.md",
+  "CHANGELOG.md",
+  "docs/DEVELOPMENT.md",
+  "docs/GAMEPLAY.md",
+  "docs/QA.md",
+  "docs/TRACKER.md",
+]);
 const allowed =
   /^(?:\.gitignore|\.github\/workflows\/pages.yml|(?:src\/\w+|vite.config)\.ts|src\/style.css|index.html|package(?:-lock)?\.json|tsconfig.json|audit.mjs|README.md|sim.test.ts|browser.spec.ts)$/;
 for (const path of files) {
   if (
-    !allowed.test(path) ||
+    (!allowed.test(path) && !documentation.has(path)) ||
     readFileSync(path).includes(0) ||
     /[A-Za-z0-9+/]{512}/.test(readFileSync(path, "utf8"))
   )

@@ -37,6 +37,12 @@ export const events = [
   "Mẹ gọi video",
   "Remix căng cực",
   "Chủ quán kiểm tra",
+  "Chú Bảy giành mic",
+  "Alo, anh đang họp",
+  "Hết pin micro",
+  "Ai chèn bài tao?",
+  "Khui bia trúng thưởng",
+  "Một bài cuối thôi",
 ];
 export const medals = [
   "Đại gia chân đất",
@@ -64,9 +70,9 @@ export const xy = (i: number) => ({ x: i % W, y: Math.floor(i / W) });
 export type P = ReturnType<typeof xy>;
 export const cell = (p: P) => Math.round(p.x) + W * Math.round(p.y);
 export const dist = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y);
-export function shuffle<T>(a: T[]) {
+export function shuffle<T>(a: T[], random = Math.random) {
   for (let i = a.length - 1; i > 0; i--) {
-    let j = Math.floor(Math.random() * (i + 1));
+    let j = Math.floor(random() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -201,24 +207,54 @@ export class Round {
   expire = 4;
   event = -1;
   until = 0;
-  queue = shuffle([0, 1, 2, 3, 4, 5]);
+  queue: number[];
+  readonly seed: number;
+  private random: () => number;
+  rescued = false;
+  missingShoe = false;
+  droppedShoe: P | null = null;
+  caps: Actor[] = [];
+  capsUntil = 0;
+  rescueUntil = 0;
+  combo = 0;
+  comboUntil = 0;
+  route: number[] = [];
+  guide: P | null = null;
+  private guideCell = -1;
   fired = 0;
   spot = 0;
   guest = xy(0);
   sound = (s: string) => {};
+  cue = (key: string) => {};
   hero: number;
   map: number;
-  constructor(hero: number, map: number) {
+  constructor(
+    hero: number,
+    map: number,
+    seed = Math.floor(Math.random() * 0xffffffff),
+  ) {
+    this.seed = seed >>> 0;
+    let state = this.seed;
+    this.random = () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let z = Math.imul(state ^ (state >>> 15), 1 | state);
+      z ^= z + Math.imul(z ^ (z >>> 7), 61 | z);
+      return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+    };
+    this.queue = shuffle(
+      Array.from({ length: 12 }, (_, i) => i),
+      this.random,
+    );
     this.hero = hero;
     this.map = map;
     this.walls = layout(map);
     this.p = make(hero, start);
     this.enemies = [
       make(9, 82 * W + 3),
-      make(10, 39 * W + 6),
-      make(11, 3 * W + 5),
+      make(10, 39 * W + (map === 2 ? 20 : 6)),
+      make(11, 3 * W + (map === 2 ? 21 : 5)),
     ];
-    const picks = shuffle([3, 4, 5, 6, 7, 8]);
+    const picks = shuffle([3, 4, 5, 6, 7, 8], this.random);
     this.cast = [69, 39, 3].map((y, k) => make(picks[k], y * W + 12));
     this.items = Array.from({ length: 14 }, (_, k) =>
       make(
@@ -228,6 +264,61 @@ export class Round {
     );
     this.cast[1].x = 14;
     this.enemies.slice(1).forEach((e) => (e.active = false));
+    this.updateGuide();
+    // Two tempting trails branch off the escape route at their middle pickup.
+    const trailSlots = [
+      [0, 1, 4],
+      [6, 7, 10],
+    ];
+    for (let chain = 0; chain < 2; chain++) {
+      const base = Math.floor(this.route.length * [0.22, 0.58][chain]);
+      trailSlots[chain].forEach((slot, i) => {
+        let location = this.route[base + i * 7];
+        if (i === 1) {
+          const spur = [
+            2,
+            -2,
+            2 * W,
+            -2 * W,
+            W + 1,
+            W - 1,
+            -W + 1,
+            -W - 1,
+            1,
+            -1,
+            W,
+            -W,
+          ]
+            .map((d) => location + d)
+            .find(
+              (n) =>
+                !this.walls.has(n) &&
+                !this.route.includes(n) &&
+                !this.items.some((a) => cell(a) === n) &&
+                path(this.walls, location, n).length <= 2,
+            );
+          location = spur ?? location;
+        }
+        const destination = xy(location);
+        Object.assign(this.items[slot], destination);
+      });
+    }
+  }
+  updateGuide() {
+    const current = cell(this.p);
+    if (this.guideCell === current) return;
+    this.guideCell = current;
+    // Reuse the suffix while following the same route. Replan only on a detour.
+    const index = this.route.indexOf(current);
+    this.route =
+      index >= 0
+        ? this.route.slice(index + 1)
+        : path(this.walls, current, exit);
+    const doorway = this.route.find((i) => {
+      const q = xy(i);
+      return q.y % 6 === 0 && q.y < this.p.y - 0.5;
+    });
+    this.guide = xy(doorway ?? exit);
   }
   say(s: string) {
     this.notice = s;
@@ -254,8 +345,29 @@ export class Round {
           (j) => !this.walls.has(cell({ x: x + i, y: y + j })),
         ),
       );
+    const oldX = a.x,
+      oldY = a.y;
     if (free(a.x + x, a.y)) a.x += x;
     if (free(a.x, a.y + y)) a.y += y;
+    // A slight centering assist helps thumbs fit into a one-cell staff door.
+    if (a === this.p && this.ride <= this.t) {
+      const nudge = Math.min(0.12, Math.hypot(x, y));
+      if (y && a.y === oldY && Math.abs(y) >= Math.abs(x)) {
+        const center = Math.round(a.x),
+          delta = center - a.x;
+        if (Math.abs(delta) <= 0.38 && free(center, a.y + y)) {
+          const nx = a.x + Math.sign(delta) * Math.min(Math.abs(delta), nudge);
+          if (free(nx, a.y)) a.x = nx;
+        }
+      } else if (x && a.x === oldX && Math.abs(x) >= Math.abs(y)) {
+        const center = Math.round(a.y),
+          delta = center - a.y;
+        if (Math.abs(delta) <= 0.38 && free(a.x + x, center)) {
+          const ny = a.y + Math.sign(delta) * Math.min(Math.abs(delta), nudge);
+          if (free(a.x, ny)) a.y = ny;
+        }
+      }
+    }
     if (x) a.dir = Math.sign(x);
     a.moving = !!(x || y);
   }
@@ -266,11 +378,12 @@ export class Round {
     this.apron = 0;
     this.sound("skill");
     this.say(lines[this.hero]);
+    this.cue("skill");
     if (!this.hero) this.dash = this.t + 4;
     if (this.hero === 1) {
-      this.enemies[0].until = this.t + 4;
+      this.enemies[0].until = Math.max(this.enemies[0].until, this.t + 4);
       for (const e of this.enemies.slice(1))
-        if (dist(this.p, e) < 4) e.until = this.t + 2;
+        if (dist(this.p, e) < 4) e.until = Math.max(e.until, this.t + 2);
     }
     if (this.hero === 2) {
       this.money = cell(this.p);
@@ -308,9 +421,12 @@ export class Round {
         "Chạy đâu em in tới đó!",
       ][n.id - 3],
     );
+    this.cue("npc" + n.id);
     switch (n.id) {
       case 3:
         this.shoe = t + 6;
+        this.missingShoe = false;
+        this.droppedShoe = null;
         break;
       case 4:
         this.live = true;
@@ -346,10 +462,41 @@ export class Round {
   }
   fire(id: number) {
     this.event = id;
-    this.until = this.t + [5, 4, 6, 3, 5, 3][id];
+    this.until = this.t + [5, 4, 6, 3, 5, 3, 3, 4, 4, 4, 5, 3][id];
     this.say(events[id]);
+    this.cue("event" + id);
     this.sound("event");
     this.guest = { x: this.p.x - 4, y: this.p.y - 1 };
+    if (id === 6)
+      this.enemies[0].until = Math.max(this.enemies[0].until, this.until);
+    if (id === 7) this.apron = Math.max(this.apron, this.until);
+    if (id === 9) {
+      this.guest = { x: this.p.x, y: this.p.y };
+      for (const e of this.enemies)
+        if (dist(e, this.guest) < 7 && this.see(e, this.guest))
+          e.until = Math.max(e.until, this.until);
+    }
+    if (id === 10) {
+      this.capsUntil = this.until;
+      const origin = cell(this.p);
+      const candidates = [
+        origin,
+        origin - 1,
+        origin + 1,
+        origin - W,
+        origin + W,
+        origin - W - 1,
+        origin - W + 1,
+      ];
+      this.caps = candidates
+        .filter(
+          (i) =>
+            !this.walls.has(i) &&
+            (i === origin || path(this.walls, origin, i).length <= 3),
+        )
+        .slice(0, 3)
+        .map((i) => make(17, i));
+    }
   }
   step(dt: number, x: number, y: number) {
     if (this.end) return;
@@ -364,11 +511,22 @@ export class Round {
       return;
     }
     if (t >= this.until) this.event = -1;
-    const next = [25, 55][this.fired];
+    if (this.combo && t > this.comboUntil) this.combo = 0;
+    const next = [18, 42][this.fired];
     if (t >= next) this.fire(this.queue[this.fired++]);
     else if (t >= next - 2 && t - dt < next - 2)
       this.say("Sắp tới • " + events[this.queue[this.fired]]);
     if (this.party) this.guest.x += dt * 2.5;
+    if (this.capsUntil <= t) this.caps = [];
+    else
+      for (const cap of this.caps)
+        if (!cap.used && dist(cap, p) < 0.75) {
+          cap.used = true;
+          this.points += 50;
+          this.sound("ding");
+          this.say("Nắp chai may mắn +50");
+          this.cue("cap");
+        }
     const remix = this.event === 4 ? 1.25 : 1;
     const speed =
       3.35 *
@@ -404,6 +562,7 @@ export class Round {
       const slow = this.party && dist(this.guest, p) < 1.6 ? 0.4 : 1;
       this.move(p, this.vx * dt * slow, this.vy * dt * slow);
     }
+    this.updateGuide();
     if (dist(p, xy(exit)) < 1) {
       this.end = "win";
       this.points += 1000 + Math.floor(this.clock) * 20;
@@ -422,9 +581,15 @@ export class Round {
             "Ai ăn chuối ở đây?!",
           ][a.id - 12],
         );
-        if (a.id === 12) this.points += 200;
+        this.cue("item" + a.id);
+        if (a.id === 12 || a.id === 13) {
+          this.combo = Math.min(3, this.combo + 1);
+          this.comboUntil = t + 8;
+          this.points +=
+            (a.id === 12 ? 200 : 100) * [1, 1.5, 2][this.combo - 1];
+          if (this.combo > 1) this.sound("combo");
+        }
         if (a.id === 13) {
-          this.points += 100;
           this.fruit++;
         }
         if (a.id === 14) this.boost = t + 3;
@@ -440,7 +605,13 @@ export class Round {
     for (const [i, e] of this.enemies.entries()) {
       e.active = e.active || this.clock <= [100, 60, 30][i];
       e.moving = false;
-      if (!e.active || e.until > t || this.event === 5 || (!i && t % 13 > 12))
+      if (
+        !e.active ||
+        e.until > t ||
+        this.event === 5 ||
+        this.event === 11 ||
+        (!i && t % 13 > 12)
+      )
         continue;
       const visible =
         dist(p, e) < (this.event === 0 ? 3 : 10) && this.see(p, e);
@@ -454,19 +625,27 @@ export class Round {
         else if (chase) e.target = cell(p);
         else if (i === 0 && this.apron <= t && t % 3 < 0.5) e.target = cell(p);
         else if (cell(e) === e.target)
-          e.target = e.target === e.home ? e.home + (i === 2 ? 13 : 7) : e.home;
+          e.target =
+            e.target === e.home
+              ? e.home + (i === 2 ? (this.map === 2 ? -8 : 13) : 7)
+              : e.home;
         if (this.walls.has(e.target)) e.target = e.home;
         if (old !== e.target && chase && t - this.lastShout > 9) {
           this.lastShout = t;
           this.say(
-            shuffle([
-              "ANH CHƯA KÝ BILL!",
-              "Còn tiền khăn lạnh!",
-              "Nãy ai đòi khui thêm chai?",
-              "Anh bảo anh quen chủ mà?",
-            ])[0],
+            shuffle(
+              [
+                "ANH CHƯA KÝ BILL!",
+                "Còn tiền khăn lạnh!",
+                "Nãy ai đòi khui thêm chai?",
+                "Anh bảo anh quen chủ mà?",
+              ],
+              this.random,
+            )[0],
           );
         }
+        if (old !== e.target && chase && this.lastShout === t)
+          this.cue("enemy" + e.id);
         e.route = path(this.walls, cell(e), e.target);
         if (
           i === 1 &&
@@ -495,8 +674,9 @@ export class Round {
         v = node ? xy(node) : xy(e.target);
       const len = dist(v, e),
         speed =
-          [2.97, 3.45, 2.3][i] *
+          [2.97, 3.15, 2.3][i] *
           remix *
+          (this.event === 8 ? 0.6 : 1) *
           (this.party && dist(this.guest, e) < 1.6 ? 0.3 : 1);
       if (len < 0.08) {
         if (node) e.route.shift();
@@ -510,11 +690,41 @@ export class Round {
         this.ride <= t &&
         this.lure <= t &&
         this.dash <= t &&
+        this.rescueUntil <= t &&
         t > 2
       ) {
-        this.end = "lose";
-        this.reason = names[e.id] + " tóm được!";
-        return;
+        if (!this.rescued) {
+          this.rescued = true;
+          this.missingShoe = true;
+          this.droppedShoe = { x: p.x, y: p.y };
+          this.rescueUntil = t + 2.5;
+          this.combo = 0;
+          this.comboUntil = 0;
+          // Stun all overlapping pursuers so one contact cannot consume two lives.
+          for (const threat of this.enemies) {
+            if (dist(threat, p) < 2) {
+              threat.until = Math.max(threat.until, t + 1.5);
+              const dx = threat.x - p.x,
+                dy = threat.y - p.y;
+              const length = Math.hypot(dx, dy) || 1;
+              for (let k = 0; k < 8; k++)
+                this.move(
+                  threat,
+                  ((dx || (!dy ? 1 : 0)) / length) * 0.12,
+                  (dy / length) * 0.12,
+                );
+              threat.next = 0;
+              threat.route = [];
+            }
+          }
+          this.say("Dép ở lại. Người phải đi!");
+          this.cue("rescue");
+          this.sound("rescue");
+        } else {
+          this.end = "lose";
+          this.reason = names[e.id] + " tóm được!";
+          return;
+        }
       }
     }
   }

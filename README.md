@@ -1,8 +1,10 @@
-# KTV Đại Đào Thoát
+# KTV Đại Đào Thoát 2.0 — Đêm Nay Ai Bao?
 
 [Chơi trên GitHub Pages](https://phucnguyenquang.github.io/ktv-dai-dao-thoat/)
 
 Chọn Phúc, Gà hoặc Bon, chạy lên cửa EXIT trong 90 giây. Dùng WASD hoặc phím mũi tên, Space để tung chiêu, E để tương tác, Esc để tạm dừng. Trên điện thoại dùng cần ảo và các nút bên phải. Các ô cửa STAFF là đường tắt. Điểm và huy hiệu chỉ lưu trên trình duyệt.
+
+Lần đầu bị bắt chỉ mất dép. Lần sau ở lại rửa ly! Theo mũi tên xanh, gom mic và trái cây cách nhau tối đa 8 giây để nhân điểm. Chỉnh nhạc và hiệu ứng trong hướng dẫn hoặc khi tạm dừng. Chọn **Chạy lại** để giữ nguyên nhân vật và bản đồ.
 
 ## Phát triển
 
@@ -13,3 +15,14 @@ Dùng Node.js 24 trở lên. Chạy `npm ci`, sau đó `npm run dev`. Chạy `np
 `npm run dev:private` dành cho máy đã cấu hình ảnh cục bộ, chỉ dùng trên localhost. Ảnh nằm ngoài dự án và không đi kèm kho mã. Không đưa ảnh cá nhân vào Git.
 
 Phaser 3, Vite, TypeScript. Nhân vật SVG và âm thanh tổng hợp được tạo khi chạy. Phông Bungee và Be Vietnam Pro qua Fontsource.
+
+## Tài liệu dự án
+
+| Bạn muốn làm gì? | Tài liệu |
+| --- | --- |
+| Giao việc cho Codex hoặc agent khác | [AGENTS.md](AGENTS.md) |
+| Hiểu luật chơi, điểm số và kỹ năng | [Thiết kế game](docs/GAMEPLAY.md) |
+| Chạy dự án, tìm mã cần sửa và gỡ lỗi | [Hướng dẫn phát triển](docs/DEVELOPMENT.md) |
+| Kiểm thử và phát hành lên GitHub Pages | [Kiểm thử và phát hành](docs/QA.md) |
+| Chọn việc tiếp theo hoặc ghi nhận lỗi | [Bảng theo dõi](docs/TRACKER.md) |
+| Xem thay đổi đã phát hành | [Nhật ký thay đổi](CHANGELOG.md) |
