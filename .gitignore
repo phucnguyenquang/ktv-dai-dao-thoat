@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.png
+*.jpg
+*.jxl
+.DS_Store
+.env*
+test-results/

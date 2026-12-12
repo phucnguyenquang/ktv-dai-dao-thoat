@@ -1,0 +1,173 @@
+export const names=['Phúc','Gà','Bon','Hân Giữ Dép','My Livestream','Đào Auto-Tune','Nhi Xe Đẩy','Vy Chấm Công','Linh Chốt Bill','Quản lý','Bảo vệ','Kế toán trưởng']
+export const skills=['Đại gia tốc độ','Giọng ca hủy diệt','Mưa tiền âm phủ']
+export const lines=['Anh ra xe lấy ví!','Cho anh hát nốt bài!','Tiền với anh chỉ là giấy!']
+export const actions=['Đổi dép','Lên hình','Hát bè','Lên xe','Chấm công','Kéo bill']
+export const events=['Cúp điện!','Sinh nhật phòng bên','Sàn vừa lau','Mẹ gọi video','Remix căng cực','Chủ quán kiểm tra']
+export const medals=['Đại gia chân đất','Nhân viên xuất sắc','Người nổi tiếng','Vua trái cây','Nghèo nhưng có bản lĩnh','Khách hàng thân thiết','Huyền thoại xù bill']
+export const rules=['Thoát khi mang dép','Thoát khi mặc tạp dề','Kéo quản lý vào livestream','Nhặt hết trái cây','Thắng không dùng chiêu','Bị bắt 10 lần','Thắng với cả ba anh']
+export const W=25,H=85, exit=37, start=81*W+12
+export const xy=(i:number)=>({x:i%W,y:Math.floor(i/W)})
+export type P=ReturnType<typeof xy>
+export const cell=(p:P)=>Math.round(p.x)+W*Math.round(p.y)
+export const dist=(a:P,b:P)=>Math.hypot(a.x-b.x,a.y-b.y)
+export function shuffle<T>(a:T[]){for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+export function layout(m:number){
+ const walls=new Set<number>()
+ const gaps=[[4,20,7,17,3,19,5,21,7,16,3,20,5],[20,6,16,3,19,7,21,4,16,6,20,3,17],[6,16,3,21,8,18,4,15,3,20,6,19,4]][m]
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+ const k=Math.floor(y/6)-1, g=gaps[k],r=y%6
+ const divider=r===0&&y<80&&Math.abs(x-g)>1
+ const partition=y>6&&y<78&&x===10+(k*7+m*3)%6&&(k%2?r<=2:r>=4)
+ if(!x||!y||x===W-1||y===H-1||divider||partition||((x===1||x===23)&&r===3))walls.add(y*W+x)
+ }
+ // Two narrow staff doors, on different floors in each club.
+ for(const k of [2+m,9+m]){
+ const col=gaps[k]<12?17:7
+ walls.delete((k+1)*6*W+col)
+ }
+ return walls
+}
+export function path(w:Set<number>,from:number,to:number){
+ if(from===to)return []
+ const fringe=[from],cost=new Map([[from,0]]),prev=new Map<number,number>(),goal=xy(to)
+ const rank=(i:number)=>cost.get(i)!+Math.abs(i%W-goal.x)+Math.abs(Math.floor(i/W)-goal.y)
+ while(fringe.length){
+ let j=0;for(let k=1;k<fringe.length;k++)if(rank(fringe[k])<rank(fringe[j]))j=k
+ const n=fringe.splice(j,1)[0]
+ if(n===to){const result=[];for(let i=n;i!==from;i=prev.get(i)!)result.unshift(i);return result}
+ for(const i of [n-W,n-1,n+1,n+W]){
+ const d=cost.get(n)!+1
+ if(i<0||i>=W*H||w.has(i)||d>=(cost.get(i)??Infinity))continue
+ cost.set(i,d);prev.set(i,n);fringe.push(i)
+ }
+ }
+ return []
+}
+export const make=(id:number,i:number)=>({...xy(i),id,until:0,used:false,active:true,target:i,route:[] as number[],next:0,home:i,dir:1,moving:false})
+export type Actor=ReturnType<typeof make>
+export class Round {
+ walls:Set<number>; p:Actor; enemies:Actor[]; cast:Actor[]; items:Actor[]
+ clock=90;t=0;points=0;end='';reason=''; used=false;live=false; fruit=0; clocks=0
+ boost=0;shoe=0;apron=0;dash=0;slide=0;ride=0;sing=0;lure=0;paper=0;money=0;bar=0
+ lastShout=0;vx=0;vy=0; notice='Tìm cửa EXIT phía trên!'; expire=4; event=-1; until=0; queue=shuffle([0,1,2,3,4,5]); fired=0; spot=0;guest=xy(0); sound=(s:string)=>{}
+ hero:number;map:number;constructor(hero:number,map:number){this.hero=hero;this.map=map;
+ this.walls=layout(map);this.p=make(hero,start)
+ this.enemies=[make(9,82*W+3),make(10,39*W+6),make(11,3*W+5)]
+ const picks=shuffle([3,4,5,6,7,8])
+ this.cast=[69,39,3].map((y,k)=>make(picks[k],y*W+12))
+ this.items=Array.from({length:14},(_,k)=>make([0,1,2,4,1,3,0,1,4,2,0,1,3,0][k]+12,(k*6+3)*W+((k+map)%2?7:17)))
+ this.cast[1].x=14
+ this.enemies.slice(1).forEach(e=>e.active=false)
+ }
+ say(s:string){this.notice=s;this.expire=this.t+2.3}
+ see(a:P,b:P){
+ const steps=Math.ceil(dist(a,b)*4)
+ for(let i=1;i<steps;i++)if(this.walls.has(cell({x:a.x+(b.x-a.x)*i/steps,y:a.y+(b.y-a.y)*i/steps})))return false
+ return true
+ }
+ move(a:Actor,x:number,y:number){
+ const free=(x:number,y:number)=>[-.28,.28].every(i=>[-.28,.28].every(j=>!this.walls.has(cell({x:x+i,y:y+j}))))
+ if(free(a.x+x,a.y))a.x+=x
+ if(free(a.x,a.y+y))a.y+=y
+ if(x)a.dir=Math.sign(x);a.moving=!!(x||y)
+ }
+ skill(){
+ if(this.used||this.end||this.ride>this.t||this.sing>this.t)return
+ this.used=true;this.apron=0;this.sound('skill');this.say(lines[this.hero])
+ if(!this.hero)this.dash=this.t+4
+ if(this.hero===1)this.enemies[0].until=this.t+4
+ if(this.hero===2){this.money=cell(this.p);this.lure=this.t+5}
+ }
+ get near(){return this.cast.find(a=>!a.used&&dist(a,this.p)<1.9&&this.see(a,this.p))}
+ interact(){
+ const n=this.near,t=this.t
+ if(this.apron>t){this.apron=0;return}
+ if(!n||this.slide>t||this.end||this.ride>t||this.sing>t)return
+ const boss=this.enemies[0]
+ if(n.id===4&&!this.frame(n,boss)){this.say('Dụ quản lý vào khung hình!');return}
+ n.used=true;this.sound('ding')
+ this.say(['Dép này có tương lai!','Anh quản lý ơi, cười!','Chưa tới đoạn lên tông!','Combo giao tận cổng!','Chào nhân viên thử việc!','Chạy đâu em in tới đó!'][n.id-3])
+ switch(n.id){
+ case 3:this.shoe=t+6;break
+ case 4:this.live=true;boss.until=Math.max(boss.until,t+3);break
+ case 5:this.sing=t+1;break
+ case 6:this.p.y=n.y;this.ride=t+1.25;this.p.dir=this.p.x<12?1:-1;break
+ case 7:this.apron=t+5;break
+ case 8:this.paper=t+3;this.bar=cell(this.p);break
+ }
+ }
+ frame(n:P,p:P){return dist(n,p)<6&&p.y>=n.y&&Math.abs(p.x-n.x)<(p.y-n.y)+.8&&this.see(n,p)}
+ get party(){return this.event===1}
+ fire(id:number){
+ this.event=id;this.until=this.t+[5,4,6,3,5,3][id];this.say(events[id]);this.sound('event')
+ this.guest={x:this.p.x-4,y:this.p.y-1}
+ }
+ step(dt:number,x:number,y:number){
+ if(this.end)return
+ this.t+=dt;this.clock=Math.max(0,this.clock-dt)
+ const t=this.t,p=this.p,boss=this.enemies[0]
+ if(!this.clock){this.end='lose';this.reason='Hết giờ';return}
+ if(t>=this.until)this.event=-1
+ const next=[25,55][this.fired]
+ if(t>=next)this.fire(this.queue[this.fired++])
+ else if(t>=next-2&&t-dt<next-2)this.say('Sắp tới • '+events[this.queue[this.fired]])
+ if(this.party)this.guest.x+=dt*2.5
+ const remix=this.event===4?1.25:1
+ const speed=3.35*remix*(this.apron>t?.55:Math.max(this.dash>t?1.8:1,this.boost>t?1.4:1,this.shoe>t?1.2:1))
+ let d=Math.max(1,Math.hypot(x,y))
+ const f=this.event===2?1-Math.exp(-dt*4):1
+ this.vx+=(x/d*speed-this.vx)*f;this.vy+=(y/d*speed-this.vy)*f
+ if(this.ride>0&&this.ride<=t){this.ride=0;this.say('Giao hàng thành công!');this.sound('ding')}
+ if(this.sing>0&&this.sing<=t){
+ this.sing=0;this.sound('skill')
+ const dx=Math.sign(boss.x-p.x)||1
+ for(let i=0;i<15;i++)this.move(boss,dx*.2,0)
+ this.move(p,-dx*.2,0);for(let i=0;i<4;i++)this.move(p,-dx*.2,0)
+ boss.next=0;if(this.hero===1)this.say('0 điểm! Xin tôn trọng tác giả.')
+ }
+ if(this.ride>t)this.move(p,p.dir*8*dt,0)
+ else if(this.sing>t||this.slide>t)this.move(p,0,0)
+ else {const slow=this.party&&dist(this.guest,p)<1.6?.4:1;this.move(p,this.vx*dt*slow,this.vy*dt*slow)}
+ if(dist(p,xy(exit))<1){this.end='win';this.points+=1000+Math.floor(this.clock)*20;return}
+ for(const a of this.items)if(!a.used&&dist(a,p)<.75){
+ a.used=true;this.sound('ding');this.say(['Mic vàng +200','Trái cây +100','Tăng lực!','Thêm 5 giây!','Ai ăn chuối ở đây?!'][a.id-12])
+ if(a.id===12)this.points+=200
+ if(a.id===13){this.points+=100;this.fruit++}
+ if(a.id===14)this.boost=t+3
+ if(a.id===15&&this.clocks<2){this.clocks++;this.clock+=5}
+ if(a.id===16)this.slide=t+.7
+ }
+ const flash=this.cast.some(n=>n.id===4&&!n.used&&this.frame(n,p))
+ for(const [i,e] of this.enemies.entries()){
+ e.active=e.active||this.clock<=[100,60,30][i];e.moving=false
+ if(!e.active||e.until>t||this.event===5||(!i&&t%13>12))continue
+ const visible=dist(p,e)<(this.event===0?3:10)&&this.see(p,e)
+ if(t>=e.next){
+ const old=e.target
+ e.next=t+.32
+ const chase=(visible||flash||this.shoe>t||this.spot>t)&&this.apron<=t
+ if(this.lure>t)e.target=this.money
+ else if(chase)e.target=cell(p)
+ else if(i===0&&this.apron<=t&&t%3<.5)e.target=cell(p)
+ else if(cell(e)===e.target)e.target=e.target===e.home?e.home+(i===2?13:7):e.home
+ if(this.walls.has(e.target))e.target=e.home
+ if(old!==e.target&&chase&&t-this.lastShout>9){
+ this.lastShout=t;this.say(shuffle(['ANH CHƯA KÝ BILL!','Còn tiền khăn lạnh!','Nãy ai đòi khui thêm chai?','Anh bảo anh quen chủ mà?'])[0])
+ }
+ e.route=path(this.walls,cell(e),e.target)
+ if(i===1&&e.route[0]&&Math.sign(xy(e.route[0]).x-e.x)===-e.dir&&Math.abs(xy(e.route[0]).x-e.x)>.5){e.until=t+.24;e.dir*=-1;continue}
+ if(e.route.length&&Math.abs(e.x-Math.round(e.x))+Math.abs(e.y-Math.round(e.y))>.2){
+ const v=xy(e.route[0]);if(v.x===Math.round(e.x)&&Math.abs(e.x-v.x)>.2||v.y===Math.round(e.y)&&Math.abs(e.y-v.y)>.2)e.route.unshift(cell(e))
+ }
+ }
+ const node=e.route[0],v=node?xy(node):xy(e.target)
+ const len=dist(v,e),speed=[2.97,3.45,2.3][i]*remix*(this.party&&dist(this.guest,e)<1.6?.3:1)
+ if(len<.08){if(node)e.route.shift()}
+ else if(!(this.paper>t&&dist(e,xy(this.bar))<1.6)){
+ const amt=Math.min(1,dt*speed/len)
+ this.move(e,(v.x-e.x)*amt,(v.y-e.y)*amt)
+ }
+ if(dist(p,e)<.63&&this.apron<=t&&this.ride<=t&&this.lure<=t&&this.dash<=t&&t>2){this.end='lose';this.reason=names[e.id]+' tóm được!';return}
+ }
+ }
+}
